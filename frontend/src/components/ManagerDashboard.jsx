@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Chart from 'chart.js/auto';
 import { RotateCcw, CalendarClock, Truck } from 'lucide-react';
+import { apiFetch } from '../utils/api';
 import { MrlBadge } from './Badges';
 import { PlotGeoMap } from './PlotGeoMap';
 import { PlotLedgerModal } from './PlotLedgerModal';
 
-export function ManagerDashboard({ plots, onRefreshPlots }) {
+export function ManagerDashboard({ plots, onRefreshPlots, onToast }) {
   const [selectedPlot, setSelectedPlot] = useState(null);
   const [requestingId, setRequestingId] = useState(null);
   const [resetting, setResetting] = useState(false);
@@ -36,6 +37,10 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
       ? 100
       : Math.round((verifiedCount / allInspections.length) * 100);
 
+  const handleSelectPlot = useCallback((plot) => {
+    setSelectedPlot(plot);
+  }, []);
+
   useEffect(() => {
     if (!canvasRef.current) return;
     if (chartRef.current) {
@@ -61,17 +66,8 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
         scales: { y: { beginAtZero: true } },
       },
     });
-    async function handleResetDemo() {
-    setResetting(true);
-    try {
-      await fetch('/api/demo/reset', { method: 'POST' });
-      await onRefreshPlots();
-    } finally {
-      setResetting(false);
-    }
-  }
 
-  return () => {
+    return () => {
       if (chartRef.current) {
         chartRef.current.destroy();
         chartRef.current = null;
@@ -82,22 +78,39 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
   async function handleRequestRecheck(plotId) {
     setRequestingId(plotId);
     try {
-      await fetch(`/api/plots/${plotId}/request-recheck`, {
+      const res = await apiFetch(`/api/plots/${encodeURIComponent(plotId)}/request-recheck`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ note: 'Verify sulfur spray date & PHI buffer' }),
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || 'Could not request re-check');
+      }
       await onRefreshPlots();
+      onToast?.(`Re-check flagged for ${plotId}`);
+    } catch (err) {
+      onToast?.(err.message || 'Failed to flag re-check', true);
     } finally {
       setRequestingId(null);
     }
   }
 
   async function handleResetDemo() {
+    if (!window.confirm('Reset all plots and inspections back to the initial 5-plot demo dataset?')) {
+      return;
+    }
     setResetting(true);
     try {
-      await fetch('/api/demo/reset', { method: 'POST' });
+      const res = await apiFetch('/api/demo/reset', { method: 'POST' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || 'Reset failed');
+      }
       await onRefreshPlots();
+      onToast?.('Demo dataset restored.');
+    } catch (err) {
+      onToast?.(err.message || 'Reset demo failed', true);
     } finally {
       setResetting(false);
     }
@@ -143,7 +156,7 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
         <PlotGeoMap
           mode="regional"
           plots={plots}
-          onSelectPlot={(p) => setSelectedPlot(p)}
+          onSelectPlot={handleSelectPlot}
           heightClass="h-52"
         />
       </div>
@@ -174,65 +187,61 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
         <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
           MRL Compliance Alerts
         </div>
-        {alerts.map((plot) => {
-          const latest = plot.inspections?.[0];
-          async function handleResetDemo() {
-    setResetting(true);
-    try {
-      await fetch('/api/demo/reset', { method: 'POST' });
-      await onRefreshPlots();
-    } finally {
-      setResetting(false);
-    }
-  }
-
-  return (
-            <div
-              key={plot.id}
-              className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="font-extrabold text-sm text-slate-900">{plot.name}</div>
-                  <div className="text-xs text-slate-500">
-                    {latest
-                      ? `${latest.spray_advised} • ${latest.estimated_harvest_days}d to harvest`
-                      : `${plot.latest_harvest_days}d to harvest`}
+        {alerts.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 text-xs text-slate-500 text-center">
+            No active Medium/High MRL risk alerts.
+          </div>
+        ) : (
+          alerts.map((plot) => {
+            const latest = plot.inspections?.[0];
+            return (
+              <div
+                key={plot.id}
+                className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-extrabold text-sm text-slate-900">{plot.name}</div>
+                    <div className="text-xs text-slate-500">
+                      {latest
+                        ? `${latest.spray_advised} • ${latest.estimated_harvest_days}d to harvest`
+                        : `${plot.latest_harvest_days}d to harvest`}
+                    </div>
                   </div>
-                </div>
-                <MrlBadge risk={plot.latest_mrl_risk} compact />
-              </div>
-
-              <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-100">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                  <CalendarClock className="w-3.5 h-3.5 text-[#14532D]" />
-                  <span>
-                    Safe Export: {plot.latest_safe_export_date}
-                    {plot.latest_delay_days > 0
-                      ? ` (delay ${plot.latest_delay_days}d)`
-                      : ''}
-                  </span>
+                  <MrlBadge risk={plot.latest_mrl_risk} compact />
                 </div>
 
-                {plot.recheck_requested ? (
-                  <span className="px-2.5 py-1 rounded-full bg-red-100 border border-red-300 text-red-800 text-[11px] font-extrabold">
-                    Re-Check Requested
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={requestingId === plot.id}
-                    onClick={() => handleRequestRecheck(plot.id)}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold flex items-center gap-1"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{requestingId === plot.id ? 'Flagging...' : 'Request Re-Check'}</span>
-                  </button>
-                )}
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-slate-100">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                    <CalendarClock className="w-3.5 h-3.5 text-[#14532D]" />
+                    <span>
+                      Safe Export: {plot.latest_safe_export_date}
+                      {plot.latest_delay_days > 0
+                        ? ` (delay ${plot.latest_delay_days}d)`
+                        : ''}
+                    </span>
+                  </div>
+
+                  {plot.recheck_requested ? (
+                    <span className="px-2.5 py-1 rounded-full bg-red-100 border border-red-300 text-red-800 text-[11px] font-extrabold">
+                      Re-Check Requested
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={requestingId === plot.id}
+                      onClick={() => handleRequestRecheck(plot.id)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold flex items-center gap-1 disabled:opacity-60"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>{requestingId === plot.id ? 'Flagging...' : 'Request Re-Check'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
 
       {/* Longitudinal Plot Ledger */}
@@ -266,7 +275,7 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
           type="button"
           disabled={resetting}
           onClick={handleResetDemo}
-          className="text-[11px] font-bold text-slate-400 hover:text-red-600 underline transition"
+          className="text-[11px] font-bold text-slate-400 hover:text-red-600 underline transition disabled:opacity-60"
         >
           {resetting ? 'Resetting SQLite Demo Data...' : 'Reset Demo Data'}
         </button>

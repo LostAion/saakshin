@@ -17,9 +17,9 @@ function normalizeLangCode(val) {
 export function LanguageProvider({ children }) {
   const [langCode, setLangCodeState] = useState(() => {
     try {
-      return normalizeLangCode(localStorage.getItem(LANG_STORAGE_KEY) || 'mr');
+      return normalizeLangCode(localStorage.getItem(LANG_STORAGE_KEY) || 'en');
     } catch {
-      return 'mr';
+      return 'en';
     }
   });
 

@@ -21,6 +21,8 @@ export function PlotGeoMap({
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const layerGroupRef = useRef(null);
+  const onSelectPlotRef = useRef(onSelectPlot);
+  onSelectPlotRef.current = onSelectPlot;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -124,9 +126,9 @@ export function PlotGeoMap({
         }).addTo(group);
 
         marker.bindTooltip(`${p.id} • ${p.latest_mrl_risk} Risk`, { direction: 'top' });
-        if (onSelectPlot) {
-          marker.on('click', () => onSelectPlot(p));
-        }
+        marker.on('click', () => {
+          if (onSelectPlotRef.current) onSelectPlotRef.current(p);
+        });
         bounds.push([p.lat, p.lng]);
       });
 
@@ -134,7 +136,7 @@ export function PlotGeoMap({
         map.fitBounds(L.latLngBounds(bounds).pad(0.2));
       }
     }
-  }, [mode, plots, plot, userLat, userLng, simulatedOnSite, onSelectPlot]);
+  }, [mode, plots, plot, userLat, userLng, simulatedOnSite]);
 
   return (
     <div

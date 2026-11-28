@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Volume2, CheckCircle2, CalendarClock, Mic, Square } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { apiFetch } from '../utils/api';
 import {
+  applyVoiceCorrectionLocal,
   buildAdvisoryLocal,
-  classifyMrlLocal,
-  computeSafeExportDateLocal,
+  evaluatePhiAndMrlLocal,
 } from '../utils/offlineAndMrl';
 import { MrlBadge } from './Badges';
+
+function parseFinite(val, fallback) {
+  const n = Number(val);
+  return Number.isFinite(n) && val !== '' ? n : fallback;
+}
 
 export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
   const { apiLanguage, langCode, t } = useLanguage();
@@ -18,22 +24,29 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
   const [harvestDays, setHarvestDays] = useState(draft.estimated_harvest_days);
   const [tonnes, setTonnes] = useState(draft.projected_yield_tonnes);
   const [grade, setGrade] = useState(draft.yield_grade || 'Grade A');
-  const [phiReason, setPhiReason] = useState(draft.phi_reason || draft.mrl_reason || '');
   const [isAmbiguous, setIsAmbiguous] = useState(Boolean(draft.is_ambiguous));
   const [updatedFields, setUpdatedFields] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const [isVoiceEditing, setIsVoiceEditing] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const editRecRef = useRef(null);
+  const editStreamRef = useRef(null);
   const editChunksRef = useRef([]);
 
-  const mrl = classifyMrlLocal(spray, Number(harvestDays) || 14);
-  const { safeDate, delayDays } = computeSafeExportDateLocal(spray, Number(harvestDays) || 14);
+  const numericHarvestDays = Math.max(0, Math.min(365, Math.round(parseFinite(harvestDays, 14))));
+  const numericTonnes = Math.max(0, parseFinite(tonnes, 4.0));
+
+  const phi = evaluatePhiAndMrlLocal(spray, numericHarvestDays);
+  const mrl = { risk: phi.risk, reason: phi.reason };
+  const safeDate = phi.safeDate;
+  const delayDays = phi.delayDays;
+  const phiReason = phi.reason;
   const advisory = buildAdvisoryLocal(
     plotId,
     spray,
-    Number(harvestDays) || 14,
+    numericHarvestDays,
     safeDate,
     delayDays,
     apiLanguage
@@ -47,8 +60,8 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         plotId,
         cropIssue,
         spray,
-        harvestDays,
-        tonnes,
+        harvestDays: numericHarvestDays,
+        tonnes: numericTonnes,
         grade,
         risk: mrl.risk,
       };
@@ -64,10 +77,32 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
 
   useEffect(() => {
     speakSummary();
+    return () => {
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+      }
+      if (editRecRef.current && editRecRef.current.state !== 'inactive') {
+        editRecRef.current.onstop = null;
+        try {
+          editRecRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (editStreamRef.current) {
+        editStreamRef.current.getTracks().forEach((tr) => tr.stop());
+        editStreamRef.current = null;
+      }
+    };
   }, []);
 
   async function applyCorrectionText(correctionText) {
     setCorrecting(true);
+    setFormError('');
     try {
       const currentInspection = {
         plot_id: plotId,
@@ -75,24 +110,33 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         spray_advised: spray,
         dosage,
         growth_stage: growthStage,
-        estimated_harvest_days: Number(harvestDays) || 14,
-        projected_yield_tonnes: Number(tonnes) || 4.0,
+        estimated_harvest_days: numericHarvestDays,
+        projected_yield_tonnes: numericTonnes,
         yield_grade: grade,
         mrl_risk: mrl.risk,
         language: apiLanguage,
       };
 
-      const res = await fetch('/api/inspect/correct', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          current_inspection: currentInspection,
-          correction_text: correctionText,
-          language: langCode,
-        }),
-      });
-      if (!res.ok) throw new Error('Correction failed');
-      const data = await res.json();
+      let data;
+      if (isOffline) {
+        data = applyVoiceCorrectionLocal(currentInspection, correctionText, apiLanguage);
+      } else {
+        try {
+          const res = await apiFetch('/api/inspect/correct', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              current_inspection: currentInspection,
+              correction_text: correctionText,
+              language: langCode,
+            }),
+          });
+          if (!res.ok) throw new Error('Correction failed');
+          data = await res.json();
+        } catch {
+          data = applyVoiceCorrectionLocal(currentInspection, correctionText, apiLanguage);
+        }
+      }
 
       if (data.action === 'confirm') {
         await handleSubmit();
@@ -108,7 +152,6 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
       setHarvestDays(u.estimated_harvest_days);
       setTonnes(u.projected_yield_tonnes);
       setGrade(u.yield_grade);
-      setPhiReason(u.phi_reason || u.mrl_reason || '');
       setUpdatedFields(data.updated_fields || []);
       speakSummary({
         plotId: u.plot_id,
@@ -119,8 +162,6 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         grade: u.yield_grade,
         risk: u.mrl_risk,
       });
-    } catch {
-      // ignore if offline
     } finally {
       setCorrecting(false);
     }
@@ -132,12 +173,13 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
       setIsVoiceEditing(false);
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia || isOffline) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined' || isOffline) {
       await applyCorrectionText('change yield to 6 tonnes and harvest in 25 days');
       return;
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      editStreamRef.current = stream;
       editChunksRef.current = [];
       const rec = new MediaRecorder(stream);
       rec.ondataavailable = (ev) => {
@@ -145,17 +187,21 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
       };
       rec.onstop = async () => {
         stream.getTracks().forEach((tr) => tr.stop());
-        const blob = new Blob(editChunksRef.current, { type: 'audio/webm' });
+        editStreamRef.current = null;
+        const mimeType = rec.mimeType || editChunksRef.current[0]?.type || 'audio/webm';
+        const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(editChunksRef.current, { type: mimeType });
         const form = new FormData();
-        form.append('file', blob, 'correction.webm');
+        form.append('file', blob, `correction.${ext}`);
         form.append('language', apiLanguage);
         form.append('plot_id', plotId);
         try {
-          const stt = await fetch('/api/inspect/audio', { method: 'POST', body: form });
+          const stt = await apiFetch('/api/inspect/audio', { method: 'POST', body: form });
+          if (!stt.ok) throw new Error('STT failed');
           const parsed = await stt.json();
           await applyCorrectionText(parsed.transcript || '');
         } catch {
-          // ignore
+          setFormError('Could not process voice edit audio. Please edit fields directly or retry.');
         }
       };
       rec.start();
@@ -167,6 +213,15 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
   }
 
   async function handleSubmit() {
+    setFormError('');
+    if (!cropIssue.trim() || !spray.trim()) {
+      setFormError('Crop issue and spray advised are required.');
+      return;
+    }
+    if (numericHarvestDays < 0 || numericHarvestDays > 365 || numericTonnes < 0) {
+      setFormError('Harvest days must be 0–365 and yield must be non-negative.');
+      return;
+    }
     setSaving(true);
     try {
       await onConfirm({
@@ -175,8 +230,8 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         spray_advised: spray.trim(),
         dosage: dosage.trim() || 'Standard label dose',
         growth_stage: growthStage.trim() || 'Pre-Harvest',
-        estimated_harvest_days: Number(harvestDays) || 14,
-        projected_yield_tonnes: Number(tonnes) || 4.0,
+        estimated_harvest_days: numericHarvestDays,
+        projected_yield_tonnes: numericTonnes,
         yield_grade: grade,
         transcript: draft.transcript || '',
         language: apiLanguage,
@@ -184,6 +239,8 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         safe_export_date: safeDate,
         delay_days: delayDays,
       });
+    } catch (err) {
+      setFormError(err?.message || 'Failed to save inspection.');
     } finally {
       setSaving(false);
     }
@@ -247,6 +304,12 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
           </div>
         </div>
 
+        {formError && (
+          <div className="rounded-xl bg-red-50 border border-red-300 px-3 py-2 text-xs font-bold text-red-700">
+            {formError}
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">
@@ -264,6 +327,8 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
             </label>
             <input
               type="number"
+              min="0"
+              max="365"
               value={harvestDays}
               onChange={(e) => setHarvestDays(e.target.value)}
               className={`w-full rounded-lg px-2.5 py-2 text-sm font-semibold ${
@@ -328,6 +393,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
             </label>
             <input
               type="number"
+              min="0"
               step="0.1"
               value={tonnes}
               onChange={(e) => setTonnes(e.target.value)}
@@ -371,16 +437,14 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
             <span>{isVoiceEditing ? t('voiceEditRecording') : t('voiceEditBtn')}</span>
           </button>
 
-          {!isOffline && (
-            <button
-              type="button"
-              disabled={correcting}
-              onClick={() => applyCorrectionText('change yield to 6 tonnes and harvest in 25 days')}
-              className="px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-[11px] font-bold text-[#14532D]"
-            >
-              {t('voiceEditSimulate')}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={correcting}
+            onClick={() => applyCorrectionText('change yield to 6 tonnes and harvest in 25 days')}
+            className="px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-[11px] font-bold text-[#14532D]"
+          >
+            {t('voiceEditSimulate')}
+          </button>
         </div>
 
         <div className="flex gap-2.5 pt-1">
@@ -396,7 +460,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
             type="button"
             disabled={saving}
             onClick={handleSubmit}
-            className="flex-1 py-2.5 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow"
+            className="flex-1 py-2.5 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow disabled:opacity-60"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>{saving ? t('logging') : t('confirmAndLog')}</span>

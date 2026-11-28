@@ -252,11 +252,11 @@ def _extract_growth_stage(text: str) -> str:
 def _extract_harvest_days(text: str) -> int:
     match = re.search(r"(\d+)\s*(?:days?|divsat|din|naal|roj|d)\b", text, re.IGNORECASE)
     if match:
-        return max(1, min(365, int(match.group(1))))
+        return max(0, min(365, int(match.group(1))))
     if "harvest in" in text.lower():
         m2 = re.search(r"harvest\s+in\s+(\d+)", text, re.IGNORECASE)
         if m2:
-            return max(1, min(365, int(m2.group(1))))
+            return max(0, min(365, int(m2.group(1))))
     return 14
 
 
@@ -398,7 +398,7 @@ def apply_voice_correction(
     if not days_match:
         days_match = re.search(r"harvest\s+(?:to\s+|in\s+)?(\d+)", lower)
     if days_match:
-        updated["estimated_harvest_days"] = max(1, min(365, int(days_match.group(1))))
+        updated["estimated_harvest_days"] = max(0, min(365, int(days_match.group(1))))
         updated_fields.append("estimated_harvest_days")
 
     extracted_spray = _extract_spray(text)

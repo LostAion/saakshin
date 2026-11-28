@@ -39,6 +39,10 @@ def resolve_language_code(language: str) -> str:
     return "en-IN"
 
 
+def is_sarvam_configured() -> bool:
+    return bool(os.getenv("SARVAM_API_KEY", "").strip())
+
+
 async def transcribe_audio_with_fallback(
     audio_bytes: bytes,
     filename: str,
@@ -57,12 +61,13 @@ async def transcribe_audio_with_fallback(
 
     if api_key and audio_bytes:
         try:
-            async with httpx.AsyncClient(timeout=20.0) as client:
+            timeout = httpx.Timeout(20.0, connect=5.0)
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 files = {
                     "file": (
-                        filename or "inspection.m4a",
+                        filename or "inspection.webm",
                         audio_bytes,
-                        content_type or "audio/m4a",
+                        content_type or "audio/webm",
                     )
                 }
                 data = {
@@ -83,5 +88,11 @@ async def transcribe_audio_with_fallback(
         except Exception as exc:
             logger.warning("Sarvam STT failed, using deterministic fallback: %s", exc)
 
-    fallback_plot = plot_id if plot_id in FALLBACK_BY_PLOT else "PLOT-12"
-    return FALLBACK_BY_PLOT[fallback_plot], "deterministic"
+    if plot_id and plot_id in FALLBACK_BY_PLOT:
+        return FALLBACK_BY_PLOT[plot_id], "deterministic"
+    if plot_id:
+        return (
+            f"{plot_id} routine field check, neem oil spray advised, harvest in 18 days, 5 tonnes Grade A.",
+            "deterministic",
+        )
+    return FALLBACK_BY_PLOT["PLOT-12"], "deterministic"

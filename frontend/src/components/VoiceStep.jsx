@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { apiFetch } from '../utils/api';
 import { parseOfflineText } from '../utils/offlineAndMrl';
 
 const BAR_COUNT = 16;
+
+function extensionForMime(mimeType) {
+  const m = (mimeType || '').toLowerCase();
+  if (m.includes('mp4') || m.includes('m4a')) return 'm4a';
+  if (m.includes('ogg')) return 'ogg';
+  if (m.includes('wav')) return 'wav';
+  if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
+  return 'webm';
+}
 
 export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
   const { apiLanguage, t } = useLanguage();
@@ -13,17 +23,37 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
   const [bars, setBars] = useState(() => Array(BAR_COUNT).fill(15));
 
   const recorderRef = useRef(null);
+  const streamRef = useRef(null);
   const chunksRef = useRef([]);
   const startTimeRef = useRef(0);
   const audioCtxRef = useRef(null);
   const rafRef = useRef(null);
   const metricsRef = useRef({ rmsSum: 0, samples: 0, clippingFrames: 0 });
 
+  function stopWaveform() {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setBars(Array(BAR_COUNT).fill(15));
+  }
+
   useEffect(() => {
     return () => {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      if (audioCtxRef.current) {
-        audioCtxRef.current.close().catch(() => {});
+      stopWaveform();
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.onstop = null;
+        try {
+          recorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
       }
     };
   }, []);
@@ -72,16 +102,6 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
     }
   }
 
-  function stopWaveform() {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-    rafRef.current = null;
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
-    }
-    setBars(Array(BAR_COUNT).fill(15));
-  }
-
   async function toggleRecording() {
     if (isRecording && recorderRef.current) {
       recorderRef.current.stop();
@@ -90,13 +110,14 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
       return;
     }
 
-    if (!navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setNoiseWarning(t('simulateVoiceLabel'));
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       chunksRef.current = [];
       startTimeRef.current = Date.now();
       const rec = new MediaRecorder(stream);
@@ -105,6 +126,7 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
       };
       rec.onstop = async () => {
         stream.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
         const durationMs = Date.now() - startTimeRef.current;
         const m = metricsRef.current;
         const avgRms = m.samples > 0 ? m.rmsSum / m.samples : 0.05;
@@ -113,8 +135,9 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
           setNoiseWarning(t('windNoiseRetry'));
           return;
         }
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
-        await handleAudioBlob(blob);
+        const mimeType = rec.mimeType || chunksRef.current[0]?.type || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        await handleAudioBlob(blob, mimeType);
       };
       rec.start();
       startWaveform(stream);
@@ -126,7 +149,7 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
     }
   }
 
-  async function handleAudioBlob(blob) {
+  async function handleAudioBlob(blob, mimeType) {
     setLoading(true);
     try {
       if (isOffline) {
@@ -139,11 +162,12 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
         );
         return;
       }
+      const ext = extensionForMime(mimeType);
       const form = new FormData();
-      form.append('file', blob, 'inspection.webm');
+      form.append('file', blob, `inspection.${ext}`);
       form.append('language', apiLanguage);
       form.append('plot_id', plot.id);
-      const res = await fetch('/api/inspect/audio', { method: 'POST', body: form });
+      const res = await apiFetch('/api/inspect/audio', { method: 'POST', body: form });
       if (!res.ok) throw new Error('Audio inspection failed');
       onParsed(await res.json());
     } catch {
@@ -168,7 +192,7 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
         onParsed(parseOfflineText(text, lang, plot.id));
         return;
       }
-      const res = await fetch('/api/inspect/text', {
+      const res = await apiFetch('/api/inspect/text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, language: lang, plot_id: plot.id }),

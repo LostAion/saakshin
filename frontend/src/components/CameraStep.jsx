@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Camera, MapPin, ArrowRight } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { compressImageFile, uploadPhotoAsset } from '../utils/api';
 import { haversineMeters } from '../utils/offlineAndMrl';
 import { PlotGeoMap } from './PlotGeoMap';
 
@@ -15,11 +16,14 @@ export function CameraStep({
 }) {
   const { t } = useLanguage();
   const [uploading, setUploading] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState('');
 
   useEffect(() => {
     if (!navigator.geolocation) return;
+    let active = true;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (!active) return;
         onGpsChange((prev) => ({
           ...prev,
           lat: pos.coords.latitude,
@@ -28,38 +32,41 @@ export function CameraStep({
         }));
       },
       (err) => {
+        if (!active) return;
         onGpsChange((prev) => ({ ...prev, error: err.message }));
       },
       { enableHighAccuracy: true, timeout: 6000 }
     );
+    return () => {
+      active = false;
+    };
   }, [plot.id]);
 
   async function handleFileSelect(e) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result;
+    setUploadNotice('');
+    setUploading(true);
+    try {
+      const { blob, dataUrl } = await compressImageFile(file);
       if (isOffline) {
         onPhotoChange(dataUrl);
         return;
       }
-      setUploading(true);
       try {
-        const form = new FormData();
-        form.append('file', file);
-        const res = await fetch('/api/upload/photo', { method: 'POST', body: form });
-        if (!res.ok) throw new Error('Upload failed');
-        const body = await res.json();
+        const body = await uploadPhotoAsset(blob, 'crop.jpg');
         onPhotoChange(body.url);
       } catch {
         onPhotoChange(dataUrl);
-      } finally {
-        setUploading(false);
+        setUploadNotice('Photo saved locally (will upload when online).');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setUploadNotice('Could not read selected image.');
+    } finally {
+      setUploading(false);
+    }
   }
 
   let geoLabel = t('acquiringGps');
@@ -100,6 +107,12 @@ export function CameraStep({
             onChange={handleFileSelect}
           />
         </label>
+
+        {uploadNotice && (
+          <div className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+            {uploadNotice}
+          </div>
+        )}
 
         {photoUrl && (
           <img
@@ -151,7 +164,8 @@ export function CameraStep({
         <button
           type="button"
           onClick={onNext}
-          className="flex-1 py-3 px-4 rounded-xl bg-[#14532D] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow"
+          disabled={uploading}
+          className="flex-1 py-3 px-4 rounded-xl bg-[#14532D] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow disabled:opacity-60"
         >
           <span>{t('continueVoice')}</span>
           <ArrowRight className="w-4 h-4" />

@@ -1,17 +1,21 @@
 import sqlite3
 import uuid
+from collections import defaultdict
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
+import config
 from schemas import InspectionCreate, InspectionRecord, PlotSummary
 from services.geo import verify_geofence
 from services.risk_engine import (
     build_farmer_advisory,
     evaluate_phi_and_mrl,
 )
+from services.security import hash_pin, is_hashed_pin, verify_pin
 
-DB_PATH = Path(__file__).resolve().parent / "saakshin.db"
+DB_PATH: Path = config.DB_PATH
 
 SEED_USERS = [
     ("u-ramesh", "ramesh@saakshin.in", "1234", "agronomist", "Ramesh Patil"),
@@ -247,11 +251,23 @@ SEED_PLOTS: List[Dict] = [
 ]
 
 
-def _get_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+@contextmanager
+def _get_conn() -> Iterator[sqlite3.Connection]:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=10.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    return conn
+    try:
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def create_tables(conn: sqlite3.Connection) -> None:
@@ -271,8 +287,8 @@ def create_tables(conn: sqlite3.Connection) -> None:
             farmer TEXT NOT NULL,
             crop TEXT NOT NULL,
             region TEXT NOT NULL,
-            survey_no TEXT NOT NULL,
-            acreage REAL NOT NULL,
+            survey_no TEXT NOT NULL DEFAULT 'Survey 1/A',
+            acreage REAL NOT NULL DEFAULT 5.0,
             lat REAL NOT NULL,
             lng REAL NOT NULL,
             recheck_requested INTEGER NOT NULL DEFAULT 0,
@@ -312,16 +328,53 @@ def create_tables(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL,
             FOREIGN KEY (plot_id) REFERENCES plots(id) ON DELETE CASCADE
         );
+
+        CREATE INDEX IF NOT EXISTS idx_inspections_plot_created
+            ON inspections (plot_id, created_at DESC);
         """
     )
-    conn.commit()
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Apply additive, non-destructive schema and credential migrations."""
+    plot_cols = {r[1] for r in conn.execute("PRAGMA table_info(plots)").fetchall()}
+    if "survey_no" not in plot_cols:
+        conn.execute("ALTER TABLE plots ADD COLUMN survey_no TEXT NOT NULL DEFAULT 'Survey 1/A'")
+    if "acreage" not in plot_cols:
+        conn.execute("ALTER TABLE plots ADD COLUMN acreage REAL NOT NULL DEFAULT 5.0")
+    if "recheck_requested" not in plot_cols:
+        conn.execute("ALTER TABLE plots ADD COLUMN recheck_requested INTEGER NOT NULL DEFAULT 0")
+    if "recheck_note" not in plot_cols:
+        conn.execute("ALTER TABLE plots ADD COLUMN recheck_note TEXT")
+
+    insp_cols = {r[1] for r in conn.execute("PRAGMA table_info(inspections)").fetchall()}
+    additive_insp_cols = {
+        "dosage": "TEXT NOT NULL DEFAULT 'Standard label dose'",
+        "growth_stage": "TEXT NOT NULL DEFAULT 'Pre-Harvest'",
+        "phi_days": "INTEGER NOT NULL DEFAULT 0",
+        "phi_reason": "TEXT NOT NULL DEFAULT ''",
+        "delay_days": "INTEGER NOT NULL DEFAULT 0",
+        "audio_url": "TEXT",
+        "logged_by": "TEXT",
+    }
+    for col, col_def in additive_insp_cols.items():
+        if col not in insp_cols:
+            conn.execute(f"ALTER TABLE inspections ADD COLUMN {col} {col_def}")
+
+    user_rows = conn.execute("SELECT id, pin FROM users").fetchall()
+    for row in user_rows:
+        if not is_hashed_pin(row["pin"]):
+            conn.execute(
+                "UPDATE users SET pin = ? WHERE id = ?",
+                (hash_pin(row["pin"]), row["id"]),
+            )
 
 
 def _seed_data(conn: sqlite3.Connection) -> None:
     for uid, email, pin, role, name in SEED_USERS:
         conn.execute(
-            "INSERT INTO users (id, email, pin, role, name) VALUES (?, ?, ?, ?, ?)",
-            (uid, email, pin, role, name),
+            "INSERT OR IGNORE INTO users (id, email, pin, role, name) VALUES (?, ?, ?, ?, ?)",
+            (uid, email, hash_pin(pin), role, name),
         )
 
     for p in SEED_PLOTS:
@@ -387,41 +440,55 @@ def _seed_data(conn: sqlite3.Connection) -> None:
                     insp["created_at"],
                 ),
             )
-    conn.commit()
-
-
-def _schema_needs_migration(conn: sqlite3.Connection) -> bool:
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(plots)").fetchall()}
-    return "survey_no" not in cols
 
 
 def init_and_seed() -> None:
     with _get_conn() as conn:
         create_tables(conn)
-        if _schema_needs_migration(conn):
-            conn.executescript("DROP TABLE IF EXISTS inspections; DROP TABLE IF EXISTS plots; DROP TABLE IF EXISTS users;")
-            create_tables(conn)
-        count = conn.execute("SELECT COUNT(*) FROM plots").fetchone()[0]
-        if count == 0:
-            _seed_data(conn)
+        _migrate_schema(conn)
+        if config.SEED_DEMO:
+            count = conn.execute("SELECT COUNT(*) FROM plots").fetchone()[0]
+            if count == 0:
+                _seed_data(conn)
 
 
 def reset_demo_data() -> None:
     with _get_conn() as conn:
-        conn.executescript("DROP TABLE IF EXISTS inspections; DROP TABLE IF EXISTS plots; DROP TABLE IF EXISTS users;")
+        conn.executescript(
+            "DELETE FROM inspections; DELETE FROM plots; DELETE FROM users;"
+        )
         create_tables(conn)
         _seed_data(conn)
+
+
+def check_db_health() -> bool:
+    try:
+        with _get_conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return True
+    except Exception:
+        return False
 
 
 def authenticate_user(email: str, pin: str) -> Optional[Dict]:
     with _get_conn() as conn:
         row = conn.execute(
-            "SELECT email, pin, role, name FROM users WHERE LOWER(email) = LOWER(?)",
+            "SELECT id, email, pin, role, name FROM users WHERE LOWER(email) = LOWER(?)",
             (email.strip(),),
         ).fetchone()
-        if not row or row["pin"] != pin.strip():
+        if not row or not verify_pin(pin.strip(), row["pin"]):
             return None
-        return {"email": row["email"], "role": row["role"], "name": row["name"]}
+        if not is_hashed_pin(row["pin"]):
+            conn.execute(
+                "UPDATE users SET pin = ? WHERE id = ?",
+                (hash_pin(pin.strip()), row["id"]),
+            )
+        return {
+            "id": row["id"],
+            "email": row["email"],
+            "role": row["role"],
+            "name": row["name"],
+        }
 
 
 def _row_to_inspection(row: sqlite3.Row) -> InspectionRecord:
@@ -466,13 +533,17 @@ def list_plots() -> List[PlotSummary]:
         plot_rows = conn.execute(
             "SELECT * FROM plots ORDER BY recheck_requested DESC, id ASC"
         ).fetchall()
+        insp_rows = conn.execute(
+            "SELECT * FROM inspections ORDER BY created_at DESC"
+        ).fetchall()
+
+        by_plot: Dict[str, List[InspectionRecord]] = defaultdict(list)
+        for r in insp_rows:
+            by_plot[r["plot_id"]].append(_row_to_inspection(r))
+
         summaries: List[PlotSummary] = []
         for p in plot_rows:
-            insp_rows = conn.execute(
-                "SELECT * FROM inspections WHERE plot_id = ? ORDER BY created_at DESC",
-                (p["id"],),
-            ).fetchall()
-            inspections = [_row_to_inspection(r) for r in insp_rows]
+            inspections = by_plot.get(p["id"], [])
             latest = inspections[0] if inspections else None
             summaries.append(
                 PlotSummary(
@@ -506,13 +577,12 @@ def request_recheck(plot_id: str, note: Optional[str] = None) -> Optional[PlotSu
             return None
         conn.execute(
             "UPDATE plots SET recheck_requested = 1, recheck_note = ? WHERE id = ?",
-            (note or "Verify spray date & pre-harvest interval", plot_id),
+            ((note or "").strip() or "Verify spray date & pre-harvest interval", plot_id),
         )
-        conn.commit()
     return next((s for s in list_plots() if s.id == plot_id), None)
 
 
-def add_inspection(payload: InspectionCreate) -> InspectionRecord:
+def add_inspection(payload: InspectionCreate, default_logger: str = "Ramesh Patil") -> InspectionRecord:
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with _get_conn() as conn:
         plot_row = conn.execute(
@@ -598,16 +668,12 @@ def add_inspection(payload: InspectionCreate) -> InspectionRecord:
                 1 if payload.simulated_on_site else 0,
                 1 if payload.synced_from_offline else 0,
                 payload.recorded_at or now_iso,
-                payload.logged_by or "Ramesh Patil",
+                payload.logged_by or default_logger,
                 now_iso,
             ),
         )
-        conn.commit()
 
         saved_row = conn.execute(
             "SELECT * FROM inspections WHERE id = ?", (insp_id,)
         ).fetchone()
         return _row_to_inspection(saved_row)
-
-
-init_and_seed()

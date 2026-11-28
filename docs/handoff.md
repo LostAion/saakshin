@@ -16,18 +16,20 @@ saakshin/
 ├── render.yaml                      # 1-click Render deployment (rootDir: backend)
 ├── README.md
 ├── backend/
-│   ├── main.py                      # FastAPI app, static/PWA & /uploads mount
-│   ├── database.py                  # SQLite schema (users, plots, inspections) + auto-seed
+│   ├── main.py                      # FastAPI app, security headers, static/PWA & /uploads route
+│   ├── config.py                    # Env vars, persistent data paths, upload limits, CORS
+│   ├── database.py                  # SQLite WAL schema (users, plots, inspections) + PBKDF2 + seed
 │   ├── schemas.py                   # Pydantic request/response models
 │   ├── Procfile                     # Railway / Render start command
 │   ├── requirements.txt
-│   ├── .env.example                 # SARVAM_API_KEY, SARVAM_STT_MODEL=saaras:v4
+│   ├── .env.example                 # SAAKSHIN_SECRET_KEY, SARVAM_API_KEY, SARVAM_STT_MODEL
 │   ├── routers/
-│   │   ├── auth.py                  # POST /api/auth/login
-│   │   ├── plots.py                 # GET /api/plots
+│   │   ├── auth.py                  # POST /api/auth/login, /logout, GET /api/auth/me
+│   │   ├── plots.py                 # GET /api/plots (authenticated)
 │   │   ├── inspections.py           # /api/upload/photo, /api/inspect/{audio,text,correct}, /api/inspections
-│   │   └── manager.py               # /api/plots/{id}/request-recheck, /api/demo/reset, /api/export/csv
+│   │   └── manager.py               # /api/plots/{id}/request-recheck, /api/demo/reset, /api/export/csv (manager)
 │   ├── services/
+│   │   ├── security.py              # PBKDF2 PIN hashing, HMAC-SHA256 tokens & role guards
 │   │   ├── sarvam_client.py         # Sarvam STT client + deterministic fallback
 │   │   ├── risk_engine.py           # 15-chemical EU/APEDA PHI table, 30-field parser, voice correction
 │   │   └── geo.py                   # Haversine 2 km geofence verification
@@ -98,16 +100,19 @@ Open `http://127.0.0.1:8000` in **Android Chrome** and tap **Add to Home screen 
 ## 5. Key API Endpoints
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Authenticates `users` table (`ramesh@saakshin.in` / `anjali@saakshin.in`) |
+| `GET` | `/health` | Readiness & SQLite health check + STT mode |
+| `POST` | `/api/auth/login` | Authenticates `users` table (PBKDF2 PIN) & sets signed session cookie/Bearer token |
+| `POST` | `/api/auth/logout` | Clears session cookie |
+| `GET` | `/api/auth/me` | Validates active session token |
 | `GET` | `/api/plots` | Lists plots (recheck-flagged first) with `survey_no`, `acreage`, and inspections |
-| `POST` | `/api/upload/photo` | Saves multipart crop image to `backend/uploads/` |
-| `POST` | `/api/inspect/audio` | Saves audio clip to `backend/uploads/audio/`, runs Sarvam STT (`saaras:v4`) + fallback |
+| `POST` | `/api/upload/photo` | Validates (magic bytes, <=10 MB) & saves crop image to `uploads/` |
+| `POST` | `/api/inspect/audio` | Validates (<=20 MB), saves audio clip to `uploads/audio/`, runs Sarvam STT (`saaras:v4`) + fallback |
 | `POST` | `/api/inspect/text` | Deterministic 30-field + PHI/MRL extraction from transcript text |
 | `POST` | `/api/inspect/correct` | Hands-free voice correction (`"confirm"` or field update + PHI recompute) |
 | `POST` | `/api/inspections` | Persists inspection in SQLite, computes 2 km Haversine geofence, clears recheck flag |
-| `POST` | `/api/plots/{id}/request-recheck` | Flags a plot for Agronomist re-inspection |
-| `GET` | `/api/export/csv` | Downloads 22-column EU/APEDA compliance CSV |
-| `POST` | `/api/demo/reset` | Resets `saakshin.db` back to the initial 5-plot seed state |
+| `POST` | `/api/plots/{id}/request-recheck` | Flags a plot for Agronomist re-inspection (Manager role required) |
+| `GET` | `/api/export/csv` | Downloads formula-safe UTF-8 BOM 22-column EU/APEDA compliance CSV (Manager role required) |
+| `POST` | `/api/demo/reset` | Resets `saakshin.db` back to the initial 5-plot seed state (Manager role required) |
 
 ---
 

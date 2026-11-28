@@ -6,8 +6,8 @@ UserRole = Literal["agronomist", "manager"]
 
 
 class LoginRequest(BaseModel):
-    email: str
-    pin: str
+    email: str = Field(min_length=3, max_length=254)
+    pin: str = Field(min_length=4, max_length=32)
 
 
 class LoginResponse(BaseModel):
@@ -17,8 +17,18 @@ class LoginResponse(BaseModel):
     email: str
 
 
+class UserInfoResponse(BaseModel):
+    id: str
+    role: UserRole
+    name: str
+    email: str
+
+
 class RecheckRequest(BaseModel):
-    note: Optional[str] = "Verify spray date & pre-harvest interval"
+    note: Optional[str] = Field(
+        default="Verify spray date & pre-harvest interval",
+        max_length=500,
+    )
 
 
 class InspectionStructured(BaseModel):
@@ -28,7 +38,7 @@ class InspectionStructured(BaseModel):
     dosage: str = "Standard label dose"
     growth_stage: str = "Pre-Harvest"
     estimated_harvest_days: int = Field(ge=0, le=365)
-    projected_yield_tonnes: float = Field(ge=0.0)
+    projected_yield_tonnes: float = Field(ge=0.0, le=10000.0)
     yield_grade: str = "Grade A"
     mrl_risk: MrlRiskLevel
     mrl_reason: str
@@ -48,36 +58,36 @@ class InspectionStructured(BaseModel):
 
 
 class TextInspectRequest(BaseModel):
-    text: str
-    language: str = "English"
-    plot_id: Optional[str] = None
+    text: str = Field(min_length=1, max_length=5000)
+    language: str = Field(default="English", max_length=40)
+    plot_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class VoiceCorrectRequest(BaseModel):
     current_inspection: Dict[str, Any]
-    correction_text: str
-    language: str = "en"
+    correction_text: str = Field(min_length=1, max_length=2000)
+    language: str = Field(default="en", max_length=40)
 
 
 class InspectionCreate(BaseModel):
-    plot_id: str
-    crop_issue: str
-    spray_advised: str
-    dosage: str = "Standard label dose"
-    growth_stage: str = "Pre-Harvest"
+    plot_id: str = Field(min_length=1, max_length=64)
+    crop_issue: str = Field(min_length=1, max_length=200)
+    spray_advised: str = Field(min_length=1, max_length=200)
+    dosage: str = Field(default="Standard label dose", max_length=100)
+    growth_stage: str = Field(default="Pre-Harvest", max_length=100)
     estimated_harvest_days: int = Field(ge=0, le=365)
-    projected_yield_tonnes: float = Field(ge=0.0)
-    yield_grade: str = "Grade A"
-    transcript: str = ""
-    language: str = "English"
-    photo_path: Optional[str] = None
-    audio_url: Optional[str] = None
-    lat: Optional[float] = None
-    lng: Optional[float] = None
+    projected_yield_tonnes: float = Field(ge=0.0, le=10000.0)
+    yield_grade: str = Field(default="Grade A", max_length=40)
+    transcript: str = Field(default="", max_length=5000)
+    language: str = Field(default="English", max_length=40)
+    photo_path: Optional[str] = Field(default=None, max_length=500)
+    audio_url: Optional[str] = Field(default=None, max_length=500)
+    lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
     simulated_on_site: bool = False
     synced_from_offline: bool = False
-    recorded_at: Optional[str] = None
-    logged_by: Optional[str] = None
+    recorded_at: Optional[str] = Field(default=None, max_length=64)
+    logged_by: Optional[str] = Field(default=None, max_length=120)
 
 
 class InspectionRecord(InspectionCreate):

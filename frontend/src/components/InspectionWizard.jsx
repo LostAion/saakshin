@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { apiFetch, dataUrlToBlob, uploadPhotoAsset } from '../utils/api';
 import { getQueue, saveQueue } from '../utils/offlineAndMrl';
 import { CameraStep } from './CameraStep';
 import { VoiceStep } from './VoiceStep';
@@ -28,9 +29,19 @@ export function InspectionWizard({
   const [result, setResult] = useState(null);
 
   async function handleConfirm(fields) {
+    let resolvedPhotoPath = photoUrl;
+    if (!isOffline && resolvedPhotoPath && resolvedPhotoPath.startsWith('data:image/')) {
+      try {
+        const uploaded = await uploadPhotoAsset(dataUrlToBlob(resolvedPhotoPath), 'crop.jpg');
+        resolvedPhotoPath = uploaded.url;
+      } catch {
+        // fallback to offline queue if upload fails
+      }
+    }
+
     const payload = {
       ...fields,
-      photo_path: photoUrl,
+      photo_path: resolvedPhotoPath,
       audio_url: draft?.audio_url || null,
       lat: gpsState.lat,
       lng: gpsState.lng,
@@ -45,7 +56,7 @@ export function InspectionWizard({
 
     if (!isOffline) {
       try {
-        const res = await fetch('/api/inspections', {
+        const res = await apiFetch('/api/inspections', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -60,7 +71,14 @@ export function InspectionWizard({
     if (queuedOffline) {
       const q = getQueue();
       q.push(payload);
-      saveQueue(q);
+      const saved = saveQueue(q);
+      if (!saved) {
+        // Retry without embedded photo if localStorage quota is tight
+        q[q.length - 1] = { ...payload, photo_path: null };
+        if (!saveQueue(q)) {
+          throw new Error('Device storage full. Please sync or clear space before queuing more inspections.');
+        }
+      }
       onQueueUpdated(q.length);
     }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ShieldCheck, Sprout, UserCheck } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { saveStoredUser } from '../utils/api';
 
 export function LoginScreen({ onLogin }) {
   const { langCode, setLanguage, languages, t } = useLanguage();
@@ -16,6 +17,7 @@ export function LoginScreen({ onLogin }) {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({ email: targetEmail, pin: targetPin }),
       });
       if (!res.ok) {
@@ -23,6 +25,7 @@ export function LoginScreen({ onLogin }) {
         throw new Error(body.detail || 'Invalid email or PIN');
       }
       const user = await res.json();
+      saveStoredUser(user);
       onLogin(user);
     } catch (err) {
       setError(err.message || 'Login failed');
