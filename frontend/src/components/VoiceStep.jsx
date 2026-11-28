@@ -1,25 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Square, AlertTriangle } from 'lucide-react';
+import { Mic, Square, AlertTriangle, ArrowRight, MessageSquareQuote } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { apiFetch } from '../utils/api';
+import { blobToWav16k } from '../utils/audioWav';
+import { haptics } from '../utils/haptics';
 import { parseOfflineText } from '../utils/offlineAndMrl';
 
 const BAR_COUNT = 16;
-
-function extensionForMime(mimeType) {
-  const m = (mimeType || '').toLowerCase();
-  if (m.includes('mp4') || m.includes('m4a')) return 'm4a';
-  if (m.includes('ogg')) return 'ogg';
-  if (m.includes('wav')) return 'wav';
-  if (m.includes('mpeg') || m.includes('mp3')) return 'mp3';
-  return 'webm';
-}
 
 export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
   const { apiLanguage, t } = useLanguage();
   const [isRecording, setIsRecording] = useState(false);
   const [loading, setLoading] = useState(false);
   const [noiseWarning, setNoiseWarning] = useState('');
+  const [manualText, setManualText] = useState('');
   const [bars, setBars] = useState(() => Array(BAR_COUNT).fill(15));
 
   const recorderRef = useRef(null);
@@ -82,12 +76,12 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
         for (let i = 0; i < timeData.length; i++) {
           const norm = (timeData[i] - 128) / 128;
           sumSq += norm * norm;
-          if (Math.abs(norm) > 0.94) clipped++;
+          if (Math.abs(norm) > 0.96) clipped++;
         }
         const rms = Math.sqrt(sumSq / timeData.length);
         metricsRef.current.rmsSum += rms;
         metricsRef.current.samples += 1;
-        if (clipped > 4) metricsRef.current.clippingFrames += 1;
+        if (clipped > 6) metricsRef.current.clippingFrames += 1;
 
         const nextBars = Array.from({ length: BAR_COUNT }, (_, idx) => {
           const val = freqData[idx % freqData.length] || 0;
@@ -104,6 +98,7 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
 
   async function toggleRecording() {
     if (isRecording && recorderRef.current) {
+      haptics.pop();
       recorderRef.current.stop();
       setIsRecording(false);
       stopWaveform();
@@ -111,7 +106,8 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
     }
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setNoiseWarning(t('simulateVoiceLabel'));
+      haptics.warn();
+      setNoiseWarning('Microphone unavailable. Type a field note below or try a sample.');
       return;
     }
 
@@ -131,26 +127,30 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
         const m = metricsRef.current;
         const avgRms = m.samples > 0 ? m.rmsSum / m.samples : 0.05;
 
-        if (durationMs < 1200 || avgRms < 0.004 || m.clippingFrames > 25) {
+        if (durationMs < 800 || avgRms < 0.0015 || m.clippingFrames > 60) {
+          haptics.warn();
           setNoiseWarning(t('windNoiseRetry'));
           return;
         }
         const mimeType = rec.mimeType || chunksRef.current[0]?.type || 'audio/webm';
-        const blob = new Blob(chunksRef.current, { type: mimeType });
-        await handleAudioBlob(blob, mimeType);
+        const rawBlob = new Blob(chunksRef.current, { type: mimeType });
+        await handleAudioBlob(rawBlob);
       };
       rec.start();
+      haptics.recordStart();
       startWaveform(stream);
       recorderRef.current = rec;
       setIsRecording(true);
       setNoiseWarning('');
     } catch {
-      setNoiseWarning(t('simulateVoiceLabel'));
+      haptics.warn();
+      setNoiseWarning('Microphone permission denied. Type a field note below or try a sample.');
     }
   }
 
-  async function handleAudioBlob(blob, mimeType) {
+  async function handleAudioBlob(rawBlob) {
     setLoading(true);
+    setNoiseWarning('');
     try {
       if (isOffline) {
         onParsed(
@@ -162,12 +162,20 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
         );
         return;
       }
-      const ext = extensionForMime(mimeType);
+      const { blob, filename } = await blobToWav16k(rawBlob);
       const form = new FormData();
-      form.append('file', blob, `inspection.${ext}`);
+      form.append('file', blob, filename);
       form.append('language', apiLanguage);
       form.append('plot_id', plot.id);
       const res = await apiFetch('/api/inspect/audio', { method: 'POST', body: form });
+      if (res.status === 422) {
+        const body = await res.json().catch(() => ({}));
+        haptics.warn();
+        setNoiseWarning(
+          body.detail || 'Could not hear any words. Speak clearly near the mic or type below.'
+        );
+        return;
+      }
       if (!res.ok) throw new Error('Audio inspection failed');
       onParsed(await res.json());
     } catch {
@@ -183,49 +191,75 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
     }
   }
 
-  async function simulateText(text, langOverride) {
+  async function parseTextNote(text, langOverride) {
+    const trimmed = (text || '').trim();
+    if (!trimmed) return;
+    haptics.tap();
     const lang = langOverride || apiLanguage;
     setLoading(true);
     setNoiseWarning('');
     try {
       if (isOffline) {
-        onParsed(parseOfflineText(text, lang, plot.id));
+        onParsed(parseOfflineText(trimmed, lang, plot.id));
         return;
       }
       const res = await apiFetch('/api/inspect/text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, language: lang, plot_id: plot.id }),
+        body: JSON.stringify({ text: trimmed, language: lang, plot_id: plot.id }),
       });
-      if (!res.ok) throw new Error('Text simulation failed');
+      if (!res.ok) throw new Error('Text parsing failed');
       onParsed(await res.json());
     } catch {
-      onParsed(parseOfflineText(text, lang, plot.id));
+      onParsed(parseOfflineText(trimmed, lang, plot.id));
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {noiseWarning && (
-        <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-3 flex items-start gap-2 text-xs font-bold text-amber-900">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+        <div className="bg-amber-100 border-2 border-amber-400 rounded-2xl p-3 flex items-start gap-2 text-xs font-bold text-amber-950 animate-pop-in">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{noiseWarning}</span>
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 text-center">
-        <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 text-left">
-          {t('step2Title')} ({apiLanguage})
+      <div className="kawaii-card p-5 space-y-4 bg-white/95">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-black uppercase tracking-wider text-[#526B58]">
+            {t('step2Title')} ({apiLanguage})
+          </span>
+          <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#F0F9EC] border border-[#96DB86] rounded-full text-[#243B2A]">
+            Sarvam Voice
+          </span>
+        </div>
+
+        {/* Clear Guide on What to Say */}
+        <div className="bg-[#FAF6EE] border-2 border-[#D4DFCA] rounded-2xl p-3 space-y-1.5 text-left">
+          <div className="flex items-center gap-1.5 text-xs font-black text-[#243B2A]">
+            <MessageSquareQuote className="w-4 h-4 text-[#2E7D32] shrink-0" />
+            <span>What to say (auto-fills all inspection fields):</span>
+          </div>
+          <p className="text-[11px] font-semibold text-[#526B58] leading-relaxed">
+            Mention <b>crop issue</b>, <b>spray + dose</b>, <b>days to harvest</b>, and{' '}
+            <b>yield (tonnes)</b>. Example:
+          </p>
+          <p className="text-[11px] italic font-bold text-[#243B2A] bg-white border border-[#D4DFCA] rounded-xl px-2.5 py-1.5">
+            "Powdery mildew on {plot.id}, sulfur spray 2 g per liter, harvest in 12 days, 4 tonnes
+            Grade A"
+          </p>
         </div>
 
         <button
           type="button"
           disabled={loading}
           onClick={toggleRecording}
-          className={`w-full py-6 px-4 rounded-2xl text-white font-extrabold text-base flex flex-col items-center justify-center gap-2.5 shadow-md transition ${
-            isRecording ? 'bg-red-700' : 'bg-[#14532D] hover:bg-[#166534]'
+          className={`kawaii-btn w-full py-6 px-4 font-black text-base flex flex-col items-center justify-center gap-2.5 ${
+            isRecording
+              ? 'bg-rose-500 text-white animate-pulse-ring'
+              : 'bg-[#A7E399] hover:bg-[#96DB86] text-[#1D3222]'
           }`}
         >
           {isRecording ? <Square className="w-8 h-8" /> : <Mic className="w-8 h-8" />}
@@ -237,50 +271,85 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
                 <span
                   key={i}
                   style={{ height: `${h}%` }}
-                  className="w-1.5 rounded-full bg-white/90 transition-all duration-75"
+                  className="w-1.5 rounded-full bg-white transition-all duration-75"
                 />
               ))}
             </div>
           )}
         </button>
 
-        {loading && <div className="text-xs font-bold text-[#14532D]">{t('parsingVoice')}</div>}
+        {loading && (
+          <div className="text-xs font-bold text-[#2E7D32] text-center animate-pulse">
+            {t('parsingVoice')}
+          </div>
+        )}
 
-        <div className="text-left space-y-2 pt-2 border-t border-slate-100">
-          <div className="text-[11px] font-bold text-slate-500">{t('simulateVoiceLabel')}</div>
-          <div className="flex flex-wrap gap-1.5">
+        {/* Direct Field Note Input */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            parseTextNote(manualText);
+          }}
+          className="space-y-2 pt-2 border-t border-[#E6EADF]"
+        >
+          <label className="block text-[11px] font-bold text-[#526B58]">
+            Or type / paste a quick field note
+          </label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={manualText}
+              onChange={(e) => setManualText(e.target.value)}
+              placeholder={`${plot.id} veraison, sulfur spray 2 g/L, 8 days, 5 tonnes`}
+              className="kawaii-input flex-1 px-3 py-2 text-xs font-semibold"
+            />
+            <button
+              type="submit"
+              disabled={loading || !manualText.trim()}
+              className="kawaii-btn px-3.5 py-2 bg-[#2E4735] text-white text-xs font-black flex items-center gap-1"
+            >
+              <span>Parse</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#A7E399]" />
+            </button>
+          </div>
+        </form>
+
+        {/* Quick Sample Chips */}
+        <div className="space-y-2 pt-2 border-t border-[#E6EADF]">
+          <div className="text-[11px] font-bold text-[#647A6A]">{t('simulateVoiceLabel')}</div>
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() =>
-                simulateText(
+                parseTextNote(
                   'Plot 12 Patil farm, veraison stage, north rows madhe thoda powdery mildew aahe, sulfur spray 2 g/L sangitla aahe, 12 divsat harvest hoil, 4 tonnes Grade A.',
                   'Marathi'
                 )
               }
-              className="px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800"
+              className="kawaii-btn px-3 py-1.5 bg-[#FAF6EE] hover:bg-[#F0F9EC] text-[11px] font-bold"
             >
-              Marathi-Eng (Plot 12)
+              Marathi · Sulfur 12d
             </button>
             <button
               type="button"
               onClick={() =>
-                simulateText(
+                parseTextNote(
                   'Plot 19 Murugan farm, fruit setting stage, fruit fly problem irukku, neem oil 3 ml/L spray pannunga, harvest in 18 days, around 6 tonnes Grade A.',
                   'Tamil'
                 )
               }
-              className="px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800"
+              className="kawaii-btn px-3 py-1.5 bg-[#FAF6EE] hover:bg-[#F0F9EC] text-[11px] font-bold"
             >
-              Tamil-Eng (Plot 19)
+              Tamil · Neem 18d
             </button>
             <button
               type="button"
               onClick={() =>
-                simulateText('Plot 07... wind... 4 or 40 tonnes... spray...', 'English')
+                parseTextNote('Plot 07... wind... 4 or 40 tonnes... spray...', 'English')
               }
-              className="px-2.5 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-400 text-xs font-bold text-amber-900"
+              className="kawaii-btn px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-[11px] font-bold"
             >
-              Noisy / Ambiguous
+              Wind Ambiguity Test
             </button>
           </div>
         </div>
@@ -289,7 +358,7 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
       <button
         type="button"
         onClick={onBack}
-        className="text-xs font-bold text-slate-500 underline px-2 py-1"
+        className="text-xs font-black text-[#526B58] underline px-1 py-1"
       >
         {t('backPhotoGps')}
       </button>

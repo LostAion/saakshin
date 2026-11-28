@@ -1,117 +1,182 @@
-import { Printer } from 'lucide-react';
+import { Printer, X, FileCheck2 } from 'lucide-react';
+import { haptics } from '../utils/haptics';
 import { GeoBadge, MrlBadge } from './Badges';
 
 export function PlotLedgerModal({ plot, onClose }) {
   if (!plot) return null;
 
+  const gateStatus =
+    plot.latest_mrl_risk === 'High'
+      ? `Hold · Safe Export ${plot.latest_safe_export_date}`
+      : plot.latest_mrl_risk === 'Medium'
+      ? 'Buffer Review · Lab Test Advised'
+      : 'Cleared for EU / APEDA Dispatch';
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center">
+    <div className="fixed inset-0 z-50 bg-[#1B2B1F]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div
         id="print-audit-dossier"
-        className="bg-slate-50 w-full max-w-lg max-h-[86vh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-xl"
+        className="kawaii-card bg-[#FAF6EE] w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-pop-in"
       >
-        <div className="bg-white px-4 py-3 border-b border-slate-200 flex items-start justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <h3 className="font-extrabold text-base text-slate-900 truncate">{plot.name}</h3>
-            <p className="text-xs text-slate-600">
-              {plot.crop} • {plot.region}
+        <div className="bg-white px-4 py-3.5 border-b-2 border-[#2E4735] flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-mono text-[10px] font-black px-2 py-0.5 bg-[#243B2A] text-[#D8F5CC] rounded-full">
+                {plot.id}
+              </span>
+              <span className="text-[10px] font-black px-2.5 py-0.5 rounded-full border border-[#7EC86E] bg-[#EEF9E8] text-[#243B2A]">
+                EU / APEDA Audit Dossier
+              </span>
+            </div>
+            <h3 className="font-black text-base text-[#243B2A] truncate">{plot.name}</h3>
+            <p className="text-xs font-bold text-[#526B58]">
+              {plot.crop} · {plot.region} · Grower: {plot.farmer}
             </p>
-            <p className="text-[11px] font-semibold text-slate-500">
-              {plot.survey_no} • {plot.acreage ?? plot.area_acres} acres • GPS:{' '}
+            <p className="font-mono text-[11px] font-bold text-[#647A6A]">
+              {plot.survey_no} · {plot.acreage ?? plot.area_acres} ac · GPS:{' '}
               {plot.lat?.toFixed(4)}, {plot.lng?.toFixed(4)}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0 no-print">
             <button
               type="button"
-              onClick={() => window.print()}
-              className="px-2.5 py-1.5 rounded-lg bg-[#14532D] text-white font-bold text-xs flex items-center gap-1"
+              onClick={() => {
+                haptics.tap();
+                window.print();
+              }}
+              className="kawaii-btn px-3 py-1.5 bg-[#A7E399] hover:bg-[#96DB86] text-[#1D3222] font-black text-xs flex items-center gap-1"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print Audit Dossier</span>
+              <span>Print</span>
             </button>
             <button
               type="button"
-              onClick={onClose}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+              onClick={() => {
+                haptics.tap();
+                onClose();
+              }}
+              className="kawaii-btn p-1.5 bg-white hover:bg-[#FAF6EE] text-[#243B2A]"
+              aria-label="Close"
             >
-              Close
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
+        {/* Gate Summary Bar */}
+        <div
+          className={`px-4 py-2 border-b-2 border-[#2E4735] flex items-center justify-between gap-2 font-mono text-xs font-black ${
+            plot.latest_mrl_risk === 'High'
+              ? 'bg-rose-100 text-rose-950'
+              : plot.latest_mrl_risk === 'Medium'
+              ? 'bg-amber-100 text-amber-950'
+              : 'bg-[#E6F7DF] text-[#243B2A]'
+          }`}
+        >
+          <span className="flex items-center gap-1.5">
+            <FileCheck2 className="w-4 h-4" />
+            <span>{gateStatus}</span>
+          </span>
+          <span>{plot.projected_yield_tonnes} t</span>
+        </div>
+
         <div className="p-4 space-y-3 overflow-y-auto">
-          {(plot.inspections || []).map((insp) => (
-            <div
-              key={insp.id}
-              className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-extrabold text-[#14532D]">
-                    {(insp.created_at || '').split('T')[0]}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">
-                    {insp.language}
-                  </span>
-                  {insp.synced_from_offline && (
-                    <span className="text-[#14532D] font-bold">☁ Synced</span>
-                  )}
-                </div>
-                <MrlBadge risk={insp.mrl_risk} compact />
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <GeoBadge status={insp.geo_status} label={insp.geo_label} />
-                <span className="text-[11px] font-bold text-slate-500">
-                  Safe Export: {insp.safe_export_date}
-                  {insp.delay_days > 0 ? ` (+${insp.delay_days}d delay)` : ''}
-                </span>
-              </div>
-
-              {insp.transcript && (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 text-xs italic text-slate-800 space-y-2">
-                  <div>"{insp.transcript}"</div>
-                  {insp.audio_url && (
-                    <audio controls src={insp.audio_url} className="w-full h-8 no-print" />
-                  )}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-1.5 text-xs">
-                <div>
-                  <span className="text-slate-500 font-bold">Issue:</span> {insp.crop_issue}
-                </div>
-                <div>
-                  <span className="text-slate-500 font-bold">Stage:</span>{' '}
-                  {insp.growth_stage || 'Pre-Harvest'}
-                </div>
-                <div>
-                  <span className="text-slate-500 font-bold">Spray:</span> {insp.spray_advised}
-                </div>
-                <div>
-                  <span className="text-slate-500 font-bold">Dosage:</span>{' '}
-                  {insp.dosage || 'Standard label dose'}
-                </div>
-                <div>
-                  <span className="text-slate-500 font-bold">Harvest:</span>{' '}
-                  {insp.estimated_harvest_days} days (PHI: {insp.phi_days ?? 0}d)
-                </div>
-                <div>
-                  <span className="text-slate-500 font-bold">Yield:</span>{' '}
-                  {insp.projected_yield_tonnes} t ({insp.yield_grade})
-                </div>
-              </div>
-
-              {insp.photo_path && (
-                <img
-                  src={insp.photo_path}
-                  alt="Crop evidence"
-                  className="w-full h-40 object-cover rounded-lg border border-slate-200"
-                />
-              )}
+          {(plot.inspections || []).length === 0 ? (
+            <div className="kawaii-card-sm p-6 text-center text-xs font-bold text-[#526B58]">
+              No inspections logged for this plot yet.
             </div>
-          ))}
+          ) : (
+            (plot.inspections || []).map((insp) => (
+              <div key={insp.id} className="kawaii-card-sm p-3.5 space-y-2.5 bg-white">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono font-black text-[#243B2A]">
+                      {(insp.created_at || '').split('T')[0]}
+                    </span>
+                    <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-[#FAF6EE] border border-[#CFE0C3] rounded-full">
+                      {insp.language}
+                    </span>
+                    {insp.synced_from_offline && (
+                      <span className="font-mono text-[10px] font-black px-2 py-0.5 bg-amber-100 border border-amber-300 rounded-full">
+                        Offline Synced
+                      </span>
+                    )}
+                  </div>
+                  <MrlBadge risk={insp.mrl_risk} compact />
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <GeoBadge status={insp.geo_status} label={insp.geo_label} />
+                  <span className="font-mono text-[11px] font-bold text-[#526B58]">
+                    Safe Export: {insp.safe_export_date}
+                    {insp.delay_days > 0 ? ` (+${insp.delay_days}d delay)` : ''}
+                  </span>
+                </div>
+
+                {insp.transcript && (
+                  <div className="bg-[#FAF6EE] border border-[#CFE0C3] rounded-xl p-2.5 text-xs italic font-medium text-[#243B2A] space-y-2">
+                    <div>"{insp.transcript}"</div>
+                    {insp.audio_url && (
+                      <audio controls src={insp.audio_url} className="w-full h-8 no-print" />
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-[#EEF4E8]">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#647A6A] block">
+                      Issue
+                    </span>
+                    <span className="font-bold">{insp.crop_issue}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#647A6A] block">
+                      Growth Stage
+                    </span>
+                    <span className="font-bold">{insp.growth_stage || 'Pre-Harvest'}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#647A6A] block">
+                      Spray Advised
+                    </span>
+                    <span className="font-bold">{insp.spray_advised}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#647A6A] block">
+                      Dosage
+                    </span>
+                    <span className="font-mono font-bold">
+                      {insp.dosage || 'Standard label dose'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#647A6A] block">
+                      Harvest / PHI
+                    </span>
+                    <span className="font-mono font-bold">
+                      {insp.estimated_harvest_days}d (PHI: {insp.phi_days ?? 0}d)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#647A6A] block">
+                      Yield & Grade
+                    </span>
+                    <span className="font-mono font-bold">
+                      {insp.projected_yield_tonnes} t ({insp.yield_grade})
+                    </span>
+                  </div>
+                </div>
+
+                {insp.photo_path && (
+                  <img
+                    src={insp.photo_path}
+                    alt="Crop evidence"
+                    className="w-full h-44 object-cover rounded-xl border-2 border-[#2E4735]"
+                  />
+                )}
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

@@ -141,7 +141,7 @@ export function PlotGeoMap({
   return (
     <div
       ref={containerRef}
-      className={`w-full ${heightClass} rounded-xl overflow-hidden border border-slate-200 z-0`}
+      className={`w-full ${heightClass} rounded-xl overflow-hidden border-2 border-[#2E4735] z-0`}
     />
   );
 }

@@ -115,6 +115,11 @@ async def inspect_audio(
         language=language,
         plot_id=plot_id,
     )
+    if provider == "sarvam/empty":
+        raise HTTPException(
+            status_code=422,
+            detail="No speech detected in recording. Please speak clearly closer to the mic.",
+        )
     return parse_transcript(
         text=transcript,
         language=language,

@@ -10,7 +10,7 @@ load_dotenv()
 logger = logging.getLogger("saakshin.sarvam")
 
 SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
-AGRI_KEYTERMS = "powdery mildew, sulfur spray, Grade A, tonnes, Plot"
+AGRI_KEYTERMS = "powdery mildew, sulfur spray, imidacloprid, mancozeb, neem oil, Grade A, tonnes, Plot"
 
 LANGUAGE_CODE_MAP = {
     "marathi": "mr-IN",
@@ -52,28 +52,31 @@ async def transcribe_audio_with_fallback(
 ) -> Tuple[str, str]:
     """
     Calls Sarvam STT (saaras:v4 with agricultural keyterms).
-    Gracefully falls back to deterministic transcript if SARVAM_API_KEY is missing or fails.
+    Uses 'translate' for Indic languages so vernacular speech extracts cleanly into English fields,
+    and 'transcribe' for English.
     Returns (transcript_text, provider_name).
     """
     api_key = os.getenv("SARVAM_API_KEY", "").strip()
     model = os.getenv("SARVAM_STT_MODEL", "saaras:v4").strip() or "saaras:v4"
     lang_code = resolve_language_code(language)
+    base_mime = (content_type or "audio/wav").split(";")[0].strip() or "audio/wav"
+    mode = "transcribe" if lang_code == "en-IN" else "translate"
 
     if api_key and audio_bytes:
         try:
-            timeout = httpx.Timeout(20.0, connect=5.0)
+            timeout = httpx.Timeout(25.0, connect=6.0)
             async with httpx.AsyncClient(timeout=timeout) as client:
                 files = {
                     "file": (
-                        filename or "inspection.webm",
+                        filename or "inspection.wav",
                         audio_bytes,
-                        content_type or "audio/webm",
+                        base_mime,
                     )
                 }
                 data = {
                     "model": model,
                     "language_code": lang_code,
-                    "mode": "transcribe",
+                    "mode": mode,
                     "prompt": AGRI_KEYTERMS,
                 }
                 headers = {"api-subscription-key": api_key}
@@ -83,8 +86,8 @@ async def transcribe_audio_with_fallback(
                     transcript = (payload.get("transcript") or "").strip()
                     if transcript:
                         return transcript, f"sarvam/{model}"
-                else:
-                    logger.warning("Sarvam STT HTTP %s: %s", resp.status_code, resp.text[:200])
+                    return "", "sarvam/empty"
+                logger.warning("Sarvam STT HTTP %s: %s", resp.status_code, resp.text[:200])
         except Exception as exc:
             logger.warning("Sarvam STT failed, using deterministic fallback: %s", exc)
 

@@ -20,6 +20,11 @@ const PHI_LOOKUP = [
   [['gibberellic', 'ga3'], 7, 'Gibberellic Acid'],
 ];
 
+export const PHI_REFERENCE_LIST = PHI_LOOKUP.map(([, phiDays, name]) => ({
+  name,
+  phiDays,
+}));
+
 export function getQueue() {
   try {
     return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');

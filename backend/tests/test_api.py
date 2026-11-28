@@ -194,3 +194,48 @@ def test_upload_validation_and_traversal_protection(client: TestClient):
 
     assert client.get(url, headers=headers).status_code == 200
     assert client.get("/uploads/../../etc/passwd", headers=headers).status_code in (403, 404)
+
+
+def test_create_plot_and_phi_reference(client: TestClient):
+    agro = _login(client, "ramesh@saakshin.in")
+    headers = {"Authorization": f"Bearer {agro['token']}"}
+
+    phi_res = client.get("/api/phi-chemicals", headers=headers)
+    assert phi_res.status_code == 200
+    assert len(phi_res.json()) >= 15
+
+    created = client.post(
+        "/api/plots",
+        json={
+            "id": "PLOT-25",
+            "name": "Plot 25 – Pawar Vineyard",
+            "farmer": "Mahesh Pawar",
+            "farmer_phone": "+91 9876543210",
+            "crop": "Grapes (Sharad)",
+            "region": "Sangli, Maharashtra",
+            "survey_no": "Gat No. 74/B",
+            "acreage": 3.5,
+            "lat": 16.8524,
+            "lng": 74.5815,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["id"] == "PLOT-25"
+    assert created.json()["farmer_phone"] == "+91 9876543210"
+
+    # Duplicate ID returns 409
+    dup = client.post(
+        "/api/plots",
+        json={
+            "id": "PLOT-25",
+            "name": "Duplicate",
+            "farmer": "Test",
+            "crop": "Grapes",
+            "region": "Sangli",
+            "lat": 16.85,
+            "lng": 74.58,
+        },
+        headers=headers,
+    )
+    assert dup.status_code == 409

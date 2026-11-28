@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Volume2, CheckCircle2, CalendarClock, Mic, Square } from 'lucide-react';
+import { Volume2, CheckCircle2, CalendarClock, Mic, Square, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { apiFetch } from '../utils/api';
+import { blobToWav16k } from '../utils/audioWav';
+import { haptics } from '../utils/haptics';
 import {
   applyVoiceCorrectionLocal,
   buildAdvisoryLocal,
@@ -76,6 +78,9 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
   }
 
   useEffect(() => {
+    if (phi.risk === 'High' || draft.is_ambiguous) {
+      haptics.warn();
+    }
     speakSummary();
     return () => {
       if ('speechSynthesis' in window) {
@@ -101,6 +106,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
   }, []);
 
   async function applyCorrectionText(correctionText) {
+    haptics.tap();
     setCorrecting(true);
     setFormError('');
     try {
@@ -143,6 +149,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         return;
       }
 
+      haptics.pop();
       const u = data.updated_inspection;
       setPlotId(u.plot_id);
       setCropIssue(u.crop_issue);
@@ -169,6 +176,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
 
   async function toggleVoiceEdit() {
     if (isVoiceEditing && editRecRef.current) {
+      haptics.pop();
       editRecRef.current.stop();
       setIsVoiceEditing(false);
       return;
@@ -189,10 +197,10 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         stream.getTracks().forEach((tr) => tr.stop());
         editStreamRef.current = null;
         const mimeType = rec.mimeType || editChunksRef.current[0]?.type || 'audio/webm';
-        const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
-        const blob = new Blob(editChunksRef.current, { type: mimeType });
+        const rawBlob = new Blob(editChunksRef.current, { type: mimeType });
+        const { blob, filename } = await blobToWav16k(rawBlob);
         const form = new FormData();
-        form.append('file', blob, `correction.${ext}`);
+        form.append('file', blob, filename);
         form.append('language', apiLanguage);
         form.append('plot_id', plotId);
         try {
@@ -201,10 +209,12 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
           const parsed = await stt.json();
           await applyCorrectionText(parsed.transcript || '');
         } catch {
+          haptics.warn();
           setFormError('Could not process voice edit audio. Please edit fields directly or retry.');
         }
       };
       rec.start();
+      haptics.recordStart();
       editRecRef.current = rec;
       setIsVoiceEditing(true);
     } catch {
@@ -215,13 +225,16 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
   async function handleSubmit() {
     setFormError('');
     if (!cropIssue.trim() || !spray.trim()) {
+      haptics.warn();
       setFormError('Crop issue and spray advised are required.');
       return;
     }
     if (numericHarvestDays < 0 || numericHarvestDays > 365 || numericTonnes < 0) {
+      haptics.warn();
       setFormError('Harvest days must be 0–365 and yield must be non-negative.');
       return;
     }
+    haptics.tap();
     setSaving(true);
     try {
       await onConfirm({
@@ -240,6 +253,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         delay_days: delayDays,
       });
     } catch (err) {
+      haptics.warn();
       setFormError(err?.message || 'Failed to save inspection.');
     } finally {
       setSaving(false);
@@ -254,9 +268,12 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
   return (
     <div className="space-y-3">
       {isAmbiguous && (
-        <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-3.5 space-y-2">
-          <div className="text-xs font-extrabold text-amber-900">⚠️ {t('windWarning')}</div>
-          <div className="text-xs font-bold text-slate-800">
+        <div className="kawaii-card p-3.5 bg-amber-100 space-y-2 animate-pop-in">
+          <div className="flex items-center gap-1.5 text-xs font-black text-amber-950">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{t('windWarning')}</span>
+          </div>
+          <div className="text-xs font-bold text-[#243B2A]">
             {t('didYouMean', { a: options[0], b: options[1] })}
           </div>
           <div className="flex gap-2">
@@ -265,10 +282,11 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
                 key={opt}
                 type="button"
                 onClick={() => {
+                  haptics.pop();
                   setTonnes(opt);
                   setIsAmbiguous(false);
                 }}
-                className="px-3 py-1.5 rounded-full bg-white border border-amber-500 text-xs font-extrabold text-amber-900 hover:bg-amber-100"
+                className="kawaii-btn px-3.5 py-1.5 bg-white hover:bg-[#A7E399] text-xs font-mono font-black"
               >
                 {opt.toFixed(1)} t
               </button>
@@ -277,52 +295,64 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+      <div className="kawaii-card p-4 space-y-3 bg-white/95">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+          <div className="text-xs font-black uppercase tracking-wider text-[#526B58]">
             {t('step3Title')}
           </div>
           <MrlBadge risk={mrl.risk} />
         </div>
 
         <div
-          className={`rounded-xl px-3 py-2.5 border flex items-start gap-2 text-xs ${
+          className={`rounded-xl px-3.5 py-2.5 border-2 flex items-start gap-2 text-xs transition-colors ${
             delayDays > 0
-              ? 'bg-red-50 border-red-200 text-red-900'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              ? 'bg-rose-50 border-rose-300 text-rose-950'
+              : 'bg-[#EEF9E8] border-[#96DB86] text-[#243B2A]'
           }`}
         >
           <CalendarClock className="w-4 h-4 shrink-0 mt-0.5" />
           <div className="space-y-0.5">
-            <div className="font-bold">
+            <div className="font-mono font-black">
               {t('earliestSafeExport')}: {safeDate} —{' '}
               {delayDays > 0
                 ? t('delayHarvestSuffix', { days: delayDays })
                 : t('compliantSuffix')}
             </div>
-            {phiReason && <div className="text-[11px] opacity-90">{phiReason}</div>}
+            {phiReason && <div className="text-[11px] font-semibold">{phiReason}</div>}
           </div>
         </div>
 
+        {draft.transcript && (
+          <div className="rounded-xl bg-[#FAF6EE] border border-[#D4DFCA] px-3 py-2 text-xs space-y-1">
+            <div className="flex items-center justify-between text-[10px] font-bold text-[#526B58] uppercase">
+              <span>Heard Transcript</span>
+              <span className="font-mono px-1.5 py-0.5 rounded bg-white border border-[#D4DFCA]">
+                {draft.stt_provider || 'parsed'}
+              </span>
+            </div>
+            <div className="italic font-semibold text-[#243B2A]">"{draft.transcript}"</div>
+          </div>
+        )}
+
         {formError && (
-          <div className="rounded-xl bg-red-50 border border-red-300 px-3 py-2 text-xs font-bold text-red-700">
+          <div className="bg-rose-100 border-2 border-rose-400 rounded-xl px-3 py-2 text-xs font-bold text-rose-900">
             {formError}
           </div>
         )}
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold text-[#526B58] mb-1">
               {t('fieldPlotId')}
             </label>
             <input
               value={plotId}
               onChange={(e) => setPlotId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold"
+              className="kawaii-input w-full px-3 py-2 text-sm font-mono font-bold"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold text-[#526B58] mb-1">
               {t('fieldHarvestEta')}
             </label>
             <input
@@ -331,10 +361,8 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
               max="365"
               value={harvestDays}
               onChange={(e) => setHarvestDays(e.target.value)}
-              className={`w-full rounded-lg px-2.5 py-2 text-sm font-semibold ${
-                updatedFields.includes('estimated_harvest_days')
-                  ? 'border-2 border-emerald-500 bg-emerald-50'
-                  : 'border border-slate-300'
+              className={`kawaii-input w-full px-3 py-2 text-sm font-mono font-black ${
+                updatedFields.includes('estimated_harvest_days') ? 'bg-[#E6F7DF] border-[#2E4735]' : ''
               }`}
             />
           </div>
@@ -342,53 +370,53 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold text-[#526B58] mb-1">
               {t('fieldCropIssue')}
             </label>
             <input
               value={cropIssue}
               onChange={(e) => setCropIssue(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold"
+              className="kawaii-input w-full px-3 py-2 text-sm font-bold"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold text-[#526B58] mb-1">
               {t('fieldGrowthStage')}
             </label>
             <input
               value={growthStage}
               onChange={(e) => setGrowthStage(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold"
+              className="kawaii-input w-full px-3 py-2 text-sm font-bold"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold text-[#526B58] mb-1">
               {t('fieldSprayAdvised')}
             </label>
             <input
               value={spray}
               onChange={(e) => setSpray(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold"
+              className="kawaii-input w-full px-3 py-2 text-sm font-bold"
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold text-[#526B58] mb-1">
               {t('fieldDosage')}
             </label>
             <input
               value={dosage}
               onChange={(e) => setDosage(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold"
+              className="kawaii-input w-full px-3 py-2 text-sm font-mono font-bold"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold text-[#526B58] mb-1">
               {t('fieldProjectedYield')}
             </label>
             <input
@@ -397,23 +425,23 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
               step="0.1"
               value={tonnes}
               onChange={(e) => setTonnes(e.target.value)}
-              className={`w-full rounded-lg px-2.5 py-2 text-sm font-semibold ${
+              className={`kawaii-input w-full px-3 py-2 text-sm font-mono font-black ${
                 isAmbiguous
-                  ? 'border-2 border-amber-500 bg-yellow-100 font-bold'
+                  ? 'bg-amber-100 border-amber-400'
                   : updatedFields.includes('projected_yield_tonnes')
-                  ? 'border-2 border-emerald-500 bg-emerald-50'
-                  : 'border border-slate-300'
+                  ? 'bg-[#E6F7DF] border-[#2E4735]'
+                  : ''
               }`}
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold text-[#526B58] mb-1">
               {t('fieldGrade')}
             </label>
             <select
               value={grade}
               onChange={(e) => setGrade(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold bg-white"
+              className="kawaii-input w-full px-3 py-2 text-sm font-bold"
             >
               <option value="Grade A">Grade A</option>
               <option value="Grade B">Grade B</option>
@@ -421,16 +449,16 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
           </div>
         </div>
 
-        {/* Hands-Free Voice Edit / Say 'Confirm' */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+        {/* Hands-Free Voice Edit */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E6EADF]">
           <button
             type="button"
             disabled={correcting}
             onClick={toggleVoiceEdit}
-            className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
+            className={`kawaii-btn px-3 py-1.5 text-xs font-black flex items-center gap-1.5 ${
               isVoiceEditing
-                ? 'bg-red-600 text-white border-red-600'
-                : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                ? 'bg-rose-500 text-white animate-pulse-ring'
+                : 'bg-[#FAF6EE] text-[#243B2A]'
             }`}
           >
             {isVoiceEditing ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
@@ -441,7 +469,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
             type="button"
             disabled={correcting}
             onClick={() => applyCorrectionText('change yield to 6 tonnes and harvest in 25 days')}
-            className="px-2.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 text-[11px] font-bold text-[#14532D]"
+            className="kawaii-btn px-2.5 py-1.5 bg-white text-[11px] font-bold font-mono"
           >
             {t('voiceEditSimulate')}
           </button>
@@ -450,8 +478,11 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
         <div className="flex gap-2.5 pt-1">
           <button
             type="button"
-            onClick={() => speakSummary()}
-            className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs flex items-center gap-1.5"
+            onClick={() => {
+              haptics.tap();
+              speakSummary();
+            }}
+            className="kawaii-btn px-3.5 py-2.5 bg-white text-[#243B2A] font-black text-xs flex items-center gap-1.5"
           >
             <Volume2 className="w-4 h-4" />
             <span>{t('readback')}</span>
@@ -460,7 +491,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
             type="button"
             disabled={saving}
             onClick={handleSubmit}
-            className="flex-1 py-2.5 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow disabled:opacity-60"
+            className="kawaii-btn flex-1 py-2.5 px-4 bg-[#A7E399] hover:bg-[#96DB86] text-[#1D3222] font-black text-sm flex items-center justify-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>{saving ? t('logging') : t('confirmAndLog')}</span>
@@ -471,7 +502,7 @@ export function ReviewStep({ draft, isOffline, onConfirm, onBack }) {
       <button
         type="button"
         onClick={onBack}
-        className="text-xs font-bold text-slate-500 underline px-2 py-1"
+        className="text-xs font-black text-[#526B58] underline px-1 py-1"
       >
         {t('reRecordVoice')}
       </button>

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, Iterator, List, Optional
 
 import config
-from schemas import InspectionCreate, InspectionRecord, PlotSummary
+from schemas import InspectionCreate, InspectionRecord, PlotCreate, PlotSummary
 from services.geo import verify_geofence
 from services.risk_engine import (
     build_farmer_advisory,
@@ -285,6 +285,7 @@ def create_tables(conn: sqlite3.Connection) -> None:
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             farmer TEXT NOT NULL,
+            farmer_phone TEXT NOT NULL DEFAULT '',
             crop TEXT NOT NULL,
             region TEXT NOT NULL,
             survey_no TEXT NOT NULL DEFAULT 'Survey 1/A',
@@ -346,6 +347,8 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE plots ADD COLUMN recheck_requested INTEGER NOT NULL DEFAULT 0")
     if "recheck_note" not in plot_cols:
         conn.execute("ALTER TABLE plots ADD COLUMN recheck_note TEXT")
+    if "farmer_phone" not in plot_cols:
+        conn.execute("ALTER TABLE plots ADD COLUMN farmer_phone TEXT NOT NULL DEFAULT ''")
 
     insp_cols = {r[1] for r in conn.execute("PRAGMA table_info(inspections)").fetchall()}
     additive_insp_cols = {
@@ -550,6 +553,7 @@ def list_plots() -> List[PlotSummary]:
                     id=p["id"],
                     name=p["name"],
                     farmer=p["farmer"],
+                    farmer_phone=p["farmer_phone"] if "farmer_phone" in p.keys() else "",
                     crop=p["crop"],
                     region=p["region"],
                     survey_no=p["survey_no"],
@@ -568,6 +572,35 @@ def list_plots() -> List[PlotSummary]:
                 )
             )
         return summaries
+
+
+def create_plot(payload: PlotCreate) -> PlotSummary:
+    raw_id = (payload.id or "").strip().upper()
+    if not raw_id:
+        raw_id = f"PLOT-{uuid.uuid4().hex[:4].upper()}"
+    with _get_conn() as conn:
+        existing = conn.execute("SELECT id FROM plots WHERE id = ?", (raw_id,)).fetchone()
+        if existing:
+            raise ValueError(f"Plot ID '{raw_id}' already exists")
+        conn.execute(
+            """
+            INSERT INTO plots (id, name, farmer, farmer_phone, crop, region, survey_no, acreage, lat, lng, recheck_requested, recheck_note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)
+            """,
+            (
+                raw_id,
+                payload.name.strip(),
+                payload.farmer.strip(),
+                payload.farmer_phone.strip(),
+                payload.crop.strip(),
+                payload.region.strip(),
+                payload.survey_no.strip() or "Survey 1/A",
+                float(payload.acreage),
+                float(payload.lat),
+                float(payload.lng),
+            ),
+        )
+    return next(p for p in list_plots() if p.id == raw_id)
 
 
 def request_recheck(plot_id: str, note: Optional[str] = None) -> Optional[PlotSummary]:

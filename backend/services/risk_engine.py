@@ -24,6 +24,21 @@ PHI_LOOKUP: List[Tuple[Tuple[str, ...], int, str]] = [
 ]
 
 
+def list_phi_chemicals() -> List[Dict[str, Any]]:
+    """Return structured list of supported chemicals and their EU/APEDA PHI days."""
+    items: List[Dict[str, Any]] = []
+    for keywords, days, label in PHI_LOOKUP:
+        items.append(
+            {
+                "name": label,
+                "phi_days": days,
+                "category": "Organic / Zero-PHI" if days == 0 else "Synthetic (EU MRL Tracked)",
+                "keywords": list(keywords[:3]),
+            }
+        )
+    return items
+
+
 def lookup_phi_days(spray_advised: str) -> Tuple[int, str, bool]:
     """
     Returns (phi_days, canonical_chemical_name, is_organic).

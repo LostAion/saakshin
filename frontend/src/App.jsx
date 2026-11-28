@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, LogOut, Sprout, WifiOff } from 'lucide-react';
+import { Download, LogOut, WifiOff } from 'lucide-react';
 import { useLanguage } from './i18n/LanguageContext';
 import { LoginScreen } from './components/LoginScreen';
 import { AgronomistHome } from './components/AgronomistHome';
 import { InspectionWizard } from './components/InspectionWizard';
 import { ManagerDashboard } from './components/ManagerDashboard';
+import { AddPlotModal } from './components/AddPlotModal';
+import { SprayPhiModal } from './components/SprayPhiModal';
+import { KawaiiBotanicalBg, SaakshinLogo } from './components/KawaiiDoodles';
 import {
   apiFetch,
   clearStoredUser,
@@ -13,6 +16,7 @@ import {
   setUnauthorizedHandler,
   uploadPhotoAsset,
 } from './utils/api';
+import { haptics } from './utils/haptics';
 import {
   getCachedPlots,
   getQueue,
@@ -30,6 +34,8 @@ export function App() {
   const [pendingCount, setPendingCount] = useState(() => getQueue().length);
   const [activePlot, setActivePlot] = useState(null);
   const [showSyncDrawer, setShowSyncDrawer] = useState(false);
+  const [showAddPlot, setShowAddPlot] = useState(false);
+  const [showSprayCheck, setShowSprayCheck] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
 
@@ -87,7 +93,7 @@ export function App() {
             const uploaded = await uploadPhotoAsset(dataUrlToBlob(item.photo_path), 'crop.jpg');
             payload = { ...item, photo_path: uploaded.url };
           } catch {
-            // keep photo_path as-is or fail to remaining if offline
+            // keep photo_path as-is
           }
         }
         const res = await apiFetch('/api/inspections', {
@@ -104,6 +110,7 @@ export function App() {
     saveQueue(remaining);
     setPendingCount(remaining.length);
     if (synced > 0) {
+      haptics.success();
       showToast(`Auto-synced ${synced} offline inspection(s) to SQLite Ledger!`);
     }
   }, [showToast]);
@@ -137,6 +144,7 @@ export function App() {
   }, [user, syncPendingQueue, fetchPlots]);
 
   async function handleToggleOffline() {
+    haptics.tap();
     const nextOffline = !isOffline;
     setIsOffline(nextOffline);
 
@@ -147,6 +155,7 @@ export function App() {
   }
 
   async function handleExportCsv() {
+    haptics.tap();
     try {
       const res = await apiFetch('/api/export/csv');
       if (!res.ok) throw new Error('CSV export failed');
@@ -159,12 +168,15 @@ export function App() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      haptics.success();
     } catch {
+      haptics.warn();
       showToast('Failed to export compliance CSV.', true);
     }
   }
 
   async function handleLogout() {
+    haptics.tap();
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -179,109 +191,107 @@ export function App() {
     return <LoginScreen onLogin={setUser} />;
   }
 
+  const isManager = user.role === 'manager';
+  const containerWidth = isManager ? 'max-w-5xl' : 'max-w-xl';
+
   return (
-    <div className="min-h-screen bg-slate-50 pb-10">
-      {user.role === 'agronomist' ? (
-        <header className="sticky top-0 z-30 bg-[#14532D] text-white shadow-md">
-          <div className="max-w-lg mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Sprout className="w-5 h-5 shrink-0" />
-              <span className="font-black text-base tracking-tight truncate">{t('appName')}</span>
-            </div>
+    <div className="relative min-h-screen bg-[#FAF6EE] pb-12 overflow-x-hidden">
+      <KawaiiBotanicalBg />
 
-            <div className="flex items-center gap-2 shrink-0">
-              <select
-                aria-label="Language"
-                value={langCode}
-                onChange={(e) => setLanguage(e.target.value)}
-                className="bg-[#166534] border border-white/25 rounded-full px-2.5 py-1 text-xs font-bold text-white focus:outline-none max-w-[125px]"
-              >
-                {languages.map((l) => (
-                  <option key={l.code} value={l.code} className="text-slate-900">
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                onClick={handleToggleOffline}
-                className={`px-2.5 py-1 rounded-full text-xs font-extrabold border flex items-center gap-1.5 ${
-                  isOffline
-                    ? 'bg-amber-100 text-amber-900 border-amber-400'
-                    : 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                }`}
-              >
-                <span>{isOffline ? t('offline') : t('online')}</span>
-                {pendingCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-amber-700 text-white text-[10px]">
-                    {pendingCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Logout"
-                className="p-1.5 rounded-lg bg-[#166534] hover:bg-emerald-800 text-white"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+      <header className="sticky top-0 z-30 bg-[#2E4735] text-white border-b-2 border-[#203325] shadow-sm">
+        <div className={`${containerWidth} mx-auto px-3.5 py-2.5 flex items-center justify-between gap-2`}>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <SaakshinLogo className="w-9 h-9 shrink-0 rounded-xl border border-[#1D3222]" />
+            <div className="min-w-0">
+              <div className="font-black text-sm sm:text-base tracking-tight truncate leading-none">
+                {isManager ? 'Saakshin · Export Desk' : t('appName')}
+              </div>
+              <div className="text-[11px] font-semibold text-[#D8F5CC] truncate mt-0.5">
+                {user.name} · {user.role}
+              </div>
             </div>
           </div>
-        </header>
-      ) : (
-        <header className="sticky top-0 z-30 bg-[#14532D] text-white shadow-md">
-          <div className="max-w-lg mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Sprout className="w-5 h-5 shrink-0" />
-              <span className="font-black text-sm sm:text-base truncate">
-                Saakshin — Export Desk
-              </span>
-            </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {!isManager ? (
+              <>
+                <select
+                  aria-label="Language"
+                  value={langCode}
+                  onChange={(e) => {
+                    haptics.tap();
+                    setLanguage(e.target.value);
+                  }}
+                  className="bg-[#233829] border border-[#5D7C65] rounded-full px-2.5 py-1 text-xs font-bold text-white focus:outline-none max-w-[125px] cursor-pointer"
+                >
+                  {languages.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={handleToggleOffline}
+                  className={`px-2.5 py-1 rounded-full text-xs font-black border-2 border-[#1D3222] flex items-center gap-1.5 transition-transform active:scale-95 ${
+                    isOffline
+                      ? 'bg-amber-200 text-amber-950'
+                      : 'bg-[#A7E399] text-[#1D3222]'
+                  }`}
+                >
+                  <span>{isOffline ? t('offline') : t('online')}</span>
+                  {pendingCount > 0 && (
+                    <span className="px-1.5 rounded-full bg-[#243B2A] text-white text-[10px]">
+                      {pendingCount}
+                    </span>
+                  )}
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="px-2.5 py-1.5 rounded-lg bg-white text-[#14532D] text-xs font-extrabold flex items-center gap-1 shadow-sm"
+                className="kawaii-btn px-3 py-1.5 bg-[#A7E399] hover:bg-[#96DB86] text-[#1D3222] text-xs font-black flex items-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>CSV</span>
+                <span>Export CSV</span>
               </button>
+            )}
 
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Logout"
-                className="p-1.5 rounded-lg bg-[#166534] hover:bg-emerald-800 text-white"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Logout"
+              className="p-2 rounded-xl bg-[#233829] hover:bg-[#1A2B1F] border border-[#5D7C65] text-white transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
-        </header>
-      )}
+        </div>
+      </header>
 
-      <main className="max-w-lg mx-auto px-3 pt-3 space-y-3">
-        {user.role === 'agronomist' && (isOffline || pendingCount > 0) && (
-          <div className="bg-amber-50 border-2 border-amber-500 rounded-xl p-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+      <main className={`relative z-10 ${containerWidth} mx-auto px-3.5 pt-4 space-y-3.5`}>
+        {!isManager && (isOffline || pendingCount > 0) && (
+          <div className="kawaii-card-sm bg-amber-100 border-amber-400 p-3 flex items-center justify-between gap-2 animate-pop-in">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
               <WifiOff className="w-4 h-4 shrink-0" />
               <span>{isOffline ? t('offlineBanner') : t('pendingSyncBanner')}</span>
             </div>
             <button
               type="button"
-              onClick={() => setShowSyncDrawer(true)}
-              className="shrink-0 px-2.5 py-1 rounded-full bg-amber-700 hover:bg-amber-800 text-white text-xs font-extrabold cursor-pointer"
+              onClick={() => {
+                haptics.tap();
+                setShowSyncDrawer(true);
+              }}
+              className="kawaii-btn shrink-0 px-3 py-1 bg-[#2E4735] text-[#D8F5CC] text-xs font-bold"
             >
               {t('pendingSyncPill')} ({pendingCount})
             </button>
           </div>
         )}
 
-        {user.role === 'agronomist' ? (
+        {!isManager ? (
           activePlot ? (
             <InspectionWizard
               plot={activePlot}
@@ -292,60 +302,80 @@ export function App() {
               onCancel={() => setActivePlot(null)}
             />
           ) : (
-            <AgronomistHome plots={plots} onSelectPlot={setActivePlot} />
+            <AgronomistHome
+              plots={plots}
+              onSelectPlot={setActivePlot}
+              onOpenAddPlot={() => setShowAddPlot(true)}
+              onOpenSprayCheck={() => setShowSprayCheck(true)}
+            />
           )
         ) : (
           <ManagerDashboard
             plots={plots}
             onRefreshPlots={() => fetchPlots(false)}
             onToast={showToast}
+            onOpenAddPlot={() => setShowAddPlot(true)}
+            onOpenSprayCheck={() => setShowSprayCheck(true)}
           />
         )}
       </main>
 
+      <AddPlotModal
+        open={showAddPlot}
+        onClose={() => setShowAddPlot(false)}
+        onCreated={async (created) => {
+          await fetchPlots(false);
+          showToast(`Registered ${created.id} (${created.name})`);
+        }}
+      />
+
+      <SprayPhiModal open={showSprayCheck} onClose={() => setShowSprayCheck(false)} />
+
       {showSyncDrawer && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center">
-          <div className="bg-slate-50 w-full max-w-lg max-h-[75vh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-xl">
-            <div className="bg-white px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="font-extrabold text-sm text-slate-900">
+        <div className="fixed inset-0 z-50 bg-[#1B2B1F]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="kawaii-card bg-[#FAF6EE] w-full max-w-lg max-h-[75vh] flex flex-col overflow-hidden animate-pop-in">
+            <div className="bg-white px-4 py-3 border-b-2 border-[#2E4735] flex items-center justify-between">
+              <h3 className="font-black text-sm text-[#243B2A]">
                 {t('pendingSyncDrawerTitle')} ({pendingCount})
               </h3>
               <button
                 type="button"
-                onClick={() => setShowSyncDrawer(false)}
-                className="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs"
+                onClick={() => {
+                  haptics.tap();
+                  setShowSyncDrawer(false);
+                }}
+                className="kawaii-btn px-3 py-1 bg-white text-[#243B2A] font-bold text-xs"
               >
                 {t('closeLabel')}
               </button>
             </div>
             <div className="p-4 space-y-2.5 overflow-y-auto">
               {getQueue().length === 0 ? (
-                <div className="text-xs text-slate-500 text-center py-6">{t('noPendingItems')}</div>
+                <div className="text-xs font-bold text-[#526B58] text-center py-6">
+                  {t('noPendingItems')}
+                </div>
               ) : (
                 getQueue().map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="bg-white rounded-xl border border-slate-200 p-3 flex items-start gap-3"
-                  >
+                  <div key={idx} className="kawaii-card-sm p-3 flex items-start gap-3 bg-white">
                     {item.photo_path && (
                       <img
                         src={item.photo_path}
                         alt="Queued"
-                        className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                        className="w-12 h-12 rounded-xl object-cover border-2 border-[#2E4735] shrink-0"
                       />
                     )}
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-extrabold text-[#14532D]">{item.plot_id}</span>
-                        <span className="text-[10px] text-slate-400">
+                        <span className="font-mono font-black text-[#2E7D32]">{item.plot_id}</span>
+                        <span className="font-mono text-[10px] text-[#647A6A]">
                           {(item.recorded_at || '').slice(0, 16).replace('T', ' ')}
                         </span>
                       </div>
-                      <div className="text-xs font-semibold text-slate-700">
-                        {item.crop_issue} • {item.spray_advised}
+                      <div className="text-xs font-bold text-[#243B2A]">
+                        {item.crop_issue} · {item.spray_advised}
                       </div>
                       {item.transcript && (
-                        <div className="text-[11px] italic text-slate-500 truncate">
+                        <div className="text-[11px] italic text-[#526B58] truncate">
                           "{item.transcript}"
                         </div>
                       )}
@@ -360,8 +390,8 @@ export function App() {
 
       {toast && (
         <div
-          className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[92%] px-4 py-3 rounded-xl shadow-lg text-sm font-bold text-white ${
-            toast.isAmber ? 'bg-amber-600' : 'bg-[#14532D]'
+          className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[92%] px-4 py-3 border-2 border-[#2E4735] rounded-2xl shadow-[0_4px_0_#2E4735] text-xs font-black animate-pop-in ${
+            toast.isAmber ? 'bg-amber-200 text-amber-950' : 'bg-[#A7E399] text-[#1D3222]'
           }`}
         >
           {toast.msg}

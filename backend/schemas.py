@@ -106,10 +106,24 @@ class InspectionRecord(InspectionCreate):
     created_at: str
 
 
+class PlotCreate(BaseModel):
+    id: Optional[str] = Field(default=None, max_length=32)
+    name: str = Field(min_length=2, max_length=120)
+    farmer: str = Field(min_length=2, max_length=120)
+    farmer_phone: str = Field(default="", max_length=24)
+    crop: str = Field(min_length=2, max_length=120)
+    region: str = Field(min_length=2, max_length=120)
+    survey_no: str = Field(default="Survey 1/A", max_length=64)
+    acreage: float = Field(default=3.0, gt=0.0, le=10000.0)
+    lat: float = Field(ge=-90.0, le=90.0)
+    lng: float = Field(ge=-180.0, le=180.0)
+
+
 class PlotSummary(BaseModel):
     id: str
     name: str
     farmer: str
+    farmer_phone: str = ""
     crop: str
     region: str
     survey_no: str

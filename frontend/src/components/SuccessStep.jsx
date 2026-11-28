@@ -1,22 +1,27 @@
-import { CheckCircle2, MessageCircle, ArrowRight } from 'lucide-react';
+import { MessageCircle, ArrowRight } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { haptics } from '../utils/haptics';
 import { GeoBadge } from './Badges';
+import { SaakshinLogo } from './KawaiiDoodles';
 
-export function SuccessStep({ result, onNextPlot }) {
+export function SuccessStep({ result, plot, onNextPlot }) {
   const { t } = useLanguage();
-  const waUrl = `https://wa.me/?text=${encodeURIComponent(result.advisoryText)}`;
+  const digits = (plot?.farmer_phone || '').replace(/\D/g, '');
+  const waUrl = digits
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(result.advisoryText)}`
+    : `https://wa.me/?text=${encodeURIComponent(result.advisoryText)}`;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center space-y-4 shadow-sm">
-      <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-emerald-100 text-[#14532D]">
-        <CheckCircle2 className="w-10 h-10" />
+    <div className="kawaii-card p-6 text-center space-y-4 bg-white/95 animate-pop-in">
+      <div className="inline-flex items-center justify-center rounded-2xl border-2 border-[#2E4735] overflow-hidden animate-wiggle">
+        <SaakshinLogo className="w-16 h-16" />
       </div>
 
       <div className="space-y-1">
-        <h2 className="text-xl font-black text-slate-900">
+        <h2 className="text-xl font-black text-[#243B2A]">
           {result.queuedOffline ? t('queuedOffline') : t('inspectionLogged')}
         </h2>
-        <p className="text-xs text-slate-600 font-medium">
+        <p className="text-xs text-[#526B58] font-semibold">
           {result.queuedOffline ? t('queuedSubtitle') : t('loggedSubtitle')}
         </p>
       </div>
@@ -27,16 +32,17 @@ export function SuccessStep({ result, onNextPlot }) {
         </div>
       )}
 
-      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-left text-xs text-slate-800 space-y-1">
-        <div className="font-extrabold text-[#14532D]">{t('farmerAdvisoryTitle')}</div>
-        <p className="leading-relaxed">{result.advisoryText}</p>
+      <div className="bg-[#FAF6EE] border-2 border-[#D4DFCA] rounded-2xl p-3.5 text-left text-xs text-[#243B2A] space-y-1">
+        <div className="font-bold text-[#2E7D32]">{t('farmerAdvisoryTitle')}</div>
+        <p className="font-semibold leading-relaxed">{result.advisoryText}</p>
       </div>
 
       <a
         href={waUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow"
+        onClick={() => haptics.tap()}
+        className="kawaii-btn w-full py-3 px-4 bg-[#A7E399] hover:bg-[#96DB86] text-[#1D3222] font-black text-sm flex items-center justify-center gap-2"
       >
         <MessageCircle className="w-4 h-4" />
         <span>{t('shareWhatsApp')}</span>
@@ -45,7 +51,7 @@ export function SuccessStep({ result, onNextPlot }) {
       <button
         type="button"
         onClick={onNextPlot}
-        className="w-full py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm flex items-center justify-center gap-2"
+        className="kawaii-btn w-full py-3 px-4 bg-white hover:bg-[#FAF6EE] text-[#243B2A] font-black text-sm flex items-center justify-center gap-2"
       >
         <span>{t('nextPlot')}</span>
         <ArrowRight className="w-4 h-4" />

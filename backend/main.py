@@ -142,6 +142,7 @@ def serve_icon():
 
 
 @app.get("/")
+@app.get("/index.html")
 def serve_pwa():
     index_path = config.STATIC_DIR / "index.html"
     if not index_path.exists():

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Camera, MapPin, ArrowRight } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { compressImageFile, uploadPhotoAsset } from '../utils/api';
+import { haptics } from '../utils/haptics';
 import { haversineMeters } from '../utils/offlineAndMrl';
 import { PlotGeoMap } from './PlotGeoMap';
 
@@ -47,22 +48,26 @@ export function CameraStep({
     e.target.value = '';
     if (!file) return;
 
+    haptics.tap();
     setUploadNotice('');
     setUploading(true);
     try {
       const { blob, dataUrl } = await compressImageFile(file);
       if (isOffline) {
         onPhotoChange(dataUrl);
+        haptics.pop();
         return;
       }
       try {
         const body = await uploadPhotoAsset(blob, 'crop.jpg');
         onPhotoChange(body.url);
+        haptics.pop();
       } catch {
         onPhotoChange(dataUrl);
         setUploadNotice('Photo saved locally (will upload when online).');
       }
     } catch {
+      haptics.warn();
       setUploadNotice('Could not read selected image.');
     } finally {
       setUploading(false);
@@ -89,12 +94,12 @@ export function CameraStep({
 
   return (
     <div className="space-y-3.5">
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-        <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+      <div className="kawaii-card p-4 space-y-3 bg-white/95">
+        <div className="text-xs font-black uppercase tracking-wider text-[#526B58]">
           {t('step1Title')}
         </div>
 
-        <label className="w-full py-4 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer shadow">
+        <label className="kawaii-btn w-full py-3.5 px-4 bg-[#A7E399] hover:bg-[#96DB86] text-[#1D3222] font-black text-sm flex items-center justify-center gap-2 cursor-pointer">
           <Camera className="w-5 h-5" />
           <span>
             {uploading ? t('uploadingPhoto') : photoUrl ? t('retakePhoto') : t('snapPhoto')}
@@ -109,7 +114,7 @@ export function CameraStep({
         </label>
 
         {uploadNotice && (
-          <div className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+          <div className="text-[11px] font-bold text-amber-950 bg-amber-100 border-2 border-amber-300 rounded-xl px-3 py-1.5">
             {uploadNotice}
           </div>
         )}
@@ -118,14 +123,14 @@ export function CameraStep({
           <img
             src={photoUrl}
             alt="Crop evidence"
-            className="w-full h-40 object-cover rounded-xl border border-slate-200"
+            className="w-full h-44 object-cover rounded-xl border-2 border-[#2E4735] animate-pop-in"
           />
         )}
 
         <div className="space-y-2 pt-1">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-slate-700">
-              <MapPin className={`w-4 h-4 ${isInside ? 'text-emerald-600' : 'text-amber-600'}`} />
+            <div className="flex items-center gap-1.5 font-mono font-bold text-[#243B2A]">
+              <MapPin className={`w-4 h-4 ${isInside ? 'text-[#2E7D32]' : 'text-amber-600'}`} />
               <span>{geoLabel}</span>
             </div>
           </div>
@@ -136,18 +141,19 @@ export function CameraStep({
             userLat={gpsState.lat}
             userLng={gpsState.lng}
             simulatedOnSite={gpsState.simulatedOnSite}
-            heightClass="h-36"
+            heightClass="h-40"
           />
 
-          <label className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 cursor-pointer">
-            <span className="text-xs font-bold text-slate-700">{t('simulateGps')}</span>
+          <label className="flex items-center justify-between bg-[#F4FAEF] border-2 border-[#B8D7A7] rounded-xl px-3 py-2.5 cursor-pointer hover:bg-[#EAF6E2] transition-colors">
+            <span className="text-xs font-bold text-[#243B2A]">{t('simulateGps')}</span>
             <input
               type="checkbox"
               checked={gpsState.simulatedOnSite}
-              onChange={(e) =>
-                onGpsChange((prev) => ({ ...prev, simulatedOnSite: e.target.checked }))
-              }
-              className="w-4 h-4 accent-[#14532D]"
+              onChange={(e) => {
+                haptics.tap();
+                onGpsChange((prev) => ({ ...prev, simulatedOnSite: e.target.checked }));
+              }}
+              className="w-4 h-4 accent-[#2E4735]"
             />
           </label>
         </div>
@@ -157,7 +163,7 @@ export function CameraStep({
         <button
           type="button"
           onClick={onNext}
-          className="text-xs font-bold text-slate-500 underline px-2 py-2"
+          className="text-xs font-black text-[#526B58] underline px-2 py-2"
         >
           {t('skipPhoto')}
         </button>
@@ -165,10 +171,10 @@ export function CameraStep({
           type="button"
           onClick={onNext}
           disabled={uploading}
-          className="flex-1 py-3 px-4 rounded-xl bg-[#14532D] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow disabled:opacity-60"
+          className="kawaii-btn flex-1 py-3 px-4 bg-[#2E4735] hover:bg-[#243B2A] text-white font-black text-sm flex items-center justify-center gap-2"
         >
           <span>{t('continueVoice')}</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-4 h-4 text-[#A7E399]" />
         </button>
       </div>
     </div>

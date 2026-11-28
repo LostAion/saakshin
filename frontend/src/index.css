@@ -1,11 +1,154 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
+:root {
+  --bg-cream: #faf6ee;
+  --ink-forest: #243b2a;
+  --border-sage: #2e4735;
+  --shadow-sage: #cfe0c3;
+  --leaf-mint: #a7e399;
+}
+
 body {
+  background-color: var(--bg-cream);
+  color: var(--ink-forest);
   -webkit-tap-highlight-color: transparent;
+  font-family: ui-rounded, "Hiragino Maru Gothic ProN", Quicksand, Comfortaa, Manjari, "Arial Rounded MT", Calibri, source-sans-pro, sans-serif;
+}
+
+/* Warm botanical cozy cards (subtle tactile depth, zero harsh AI slop) */
+.kawaii-card {
+  background-color: #ffffff;
+  border: 2px solid #2e4735;
+  border-radius: 18px;
+  box-shadow: 0 4px 0 #cfe0c3;
+}
+
+.kawaii-card-sm {
+  background-color: #ffffff;
+  border: 2px solid #2e4735;
+  border-radius: 14px;
+  box-shadow: 0 3px 0 #cfe0c3;
+}
+
+.kawaii-btn {
+  border: 2px solid #2e4735;
+  border-radius: 14px;
+  box-shadow: 0 3px 0 #2e4735;
+  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease, background-color 150ms ease;
+}
+
+.kawaii-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 #2e4735;
+}
+
+.kawaii-btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.985);
+  box-shadow: 0 1px 0 #2e4735;
+}
+
+.kawaii-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.kawaii-input {
+  background-color: #fffdf9;
+  border: 2px solid #b9cab0;
+  border-radius: 12px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.kawaii-input:focus {
+  outline: none;
+  border-color: #2e4735;
+  box-shadow: 0 0 0 3px rgba(167, 227, 153, 0.45);
+}
+
+/* Smooth organic animations */
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-8px) rotate(2deg); }
+}
+
+@keyframes floatDelayed {
+  0%, 100% { transform: translateY(0px) rotate(-2deg); }
+  50% { transform: translateY(-10px) rotate(3deg); }
+}
+
+@keyframes swayGentle {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@keyframes popIn {
+  0% { opacity: 0; transform: scale(0.94) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes slideUp {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes wiggleBounce {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-7deg) scale(1.06); }
+  55% { transform: rotate(7deg) scale(1.06); }
+  80% { transform: rotate(-3deg) scale(1.02); }
+}
+
+@keyframes pulseRing {
+  0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+  70% { box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6.5s ease-in-out infinite;
+}
+
+.animate-float-delayed {
+  animation: floatDelayed 7.5s ease-in-out infinite 1.2s;
+}
+
+.animate-sway {
+  animation: swayGentle 5.5s ease-in-out infinite;
+}
+
+.animate-pop-in {
+  animation: popIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-slide-up {
+  animation: slideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-wiggle {
+  animation: wiggleBounce 420ms ease-in-out;
+}
+
+.animate-pulse-ring {
+  animation: pulseRing 1.5s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow,
+  .animate-float-delayed,
+  .animate-sway,
+  .animate-pop-in,
+  .animate-slide-up,
+  .animate-wiggle,
+  .animate-pulse-ring {
+    animation: none !important;
+  }
 }
 
 @media print {
+  body {
+    background: #ffffff !important;
+  }
   body * {
     visibility: hidden !important;
   }
@@ -22,7 +165,7 @@ body {
     overflow: visible !important;
     background: #ffffff !important;
     box-shadow: none !important;
-    border-radius: 0 !important;
+    border: none !important;
   }
   .no-print {
     display: none !important;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { apiFetch, dataUrlToBlob, uploadPhotoAsset } from '../utils/api';
+import { haptics } from '../utils/haptics';
 import { getQueue, saveQueue } from '../utils/offlineAndMrl';
 import { CameraStep } from './CameraStep';
 import { VoiceStep } from './VoiceStep';
@@ -73,15 +74,16 @@ export function InspectionWizard({
       q.push(payload);
       const saved = saveQueue(q);
       if (!saved) {
-        // Retry without embedded photo if localStorage quota is tight
         q[q.length - 1] = { ...payload, photo_path: null };
         if (!saveQueue(q)) {
+          haptics.warn();
           throw new Error('Device storage full. Please sync or clear space before queuing more inspections.');
         }
       }
       onQueueUpdated(q.length);
     }
 
+    haptics.success();
     setResult({
       queuedOffline,
       advisoryText: savedRecord?.farmer_advisory_text || fields.farmer_advisory_text,
@@ -97,60 +99,100 @@ export function InspectionWizard({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5 animate-slide-up">
       {step < 4 && (
-        <div className="flex items-center justify-between bg-white rounded-xl border border-slate-200 px-3 py-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="text-xs font-bold text-slate-600 flex items-center gap-1"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>{t('backToPlots')}</span>
-          </button>
-          <div className="text-xs font-extrabold text-[#14532D] truncate max-w-[180px]">
-            {plot.name}
+        <div className="kawaii-card-sm px-3.5 py-2.5 space-y-2 bg-white/95">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                haptics.tap();
+                onCancel();
+              }}
+              className="text-xs font-black text-[#243B2A] flex items-center gap-1 hover:underline"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{t('backToPlots')}</span>
+            </button>
+            <div className="text-xs font-black text-[#2E4735] truncate max-w-[180px]">
+              {plot.name}
+            </div>
+            <div className="font-mono text-[11px] font-bold text-[#526B58]">
+              {t('stepOf3')} {step}/3
+            </div>
           </div>
-          <div className="text-[11px] font-bold text-slate-400">
-            {t('stepOf3')} {step}/3
+
+          {/* Smooth step progress bar */}
+          <div className="w-full h-2 bg-[#EEF4E8] rounded-full overflow-hidden border border-[#CFE0C3]">
+            <div
+              className="h-full bg-[#7AD371] transition-all duration-300 ease-out rounded-full"
+              style={{ width: `${(step / 3) * 100}%` }}
+            />
           </div>
         </div>
       )}
 
       {step === 1 && (
-        <CameraStep
-          plot={plot}
-          isOffline={isOffline}
-          photoUrl={photoUrl}
-          onPhotoChange={setPhotoUrl}
-          gpsState={gpsState}
-          onGpsChange={setGpsState}
-          onNext={() => setStep(2)}
-        />
+        <div key="step1" className="animate-pop-in">
+          <CameraStep
+            plot={plot}
+            isOffline={isOffline}
+            photoUrl={photoUrl}
+            onPhotoChange={setPhotoUrl}
+            gpsState={gpsState}
+            onGpsChange={setGpsState}
+            onNext={() => {
+              haptics.tap();
+              setStep(2);
+            }}
+          />
+        </div>
       )}
 
       {step === 2 && (
-        <VoiceStep
-          plot={plot}
-          isOffline={isOffline}
-          onParsed={(parsed) => {
-            setDraft(parsed);
-            setStep(3);
-          }}
-          onBack={() => setStep(1)}
-        />
+        <div key="step2" className="animate-pop-in">
+          <VoiceStep
+            plot={plot}
+            isOffline={isOffline}
+            onParsed={(parsed) => {
+              haptics.pop();
+              setDraft(parsed);
+              setStep(3);
+            }}
+            onBack={() => {
+              haptics.tap();
+              setStep(1);
+            }}
+          />
+        </div>
       )}
 
       {step === 3 && draft && (
-        <ReviewStep
-          draft={draft}
-          isOffline={isOffline}
-          onConfirm={handleConfirm}
-          onBack={() => setStep(2)}
-        />
+        <div key="step3" className="animate-pop-in">
+          <ReviewStep
+            draft={draft}
+            isOffline={isOffline}
+            onConfirm={handleConfirm}
+            onBack={() => {
+              haptics.tap();
+              setStep(2);
+            }}
+          />
+        </div>
       )}
 
-      {step === 4 && result && <SuccessStep result={result} onNextPlot={onCancel} />}
+      {step === 4 && result && (
+        <div key="step4" className="animate-pop-in">
+          <SuccessStep
+            result={result}
+            plot={plot}
+            onNextPlot={() => {
+              haptics.tap();
+              onCancel();
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }
