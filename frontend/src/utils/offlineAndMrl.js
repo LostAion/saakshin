@@ -139,15 +139,27 @@ export function parseOfflineText(text, language, fallbackPlotId = 'PLOT-12') {
   const { safeDate, delayDays } = computeSafeExportDateLocal(spray, harvestDays);
   const advisory = buildAdvisoryLocal(plotId, spray, harvestDays, safeDate, delayDays, language);
 
+  const dosageMatch = text.match(/(\d+(?:\.\d+)?\s*(?:ml|g|gm|kg|l)\s*(?:\/|per)\s*(?:l|liter|litre|acre))/i);
+  const dosage = dosageMatch ? dosageMatch[1].replace(/\s+per\s+/i, '/') : 'Standard label dose';
+  let growthStage = 'Pre-Harvest';
+  if (lower.includes('veraison')) growthStage = 'Veraison';
+  else if (lower.includes('flowering')) growthStage = 'Flowering';
+  else if (lower.includes('berry setting')) growthStage = 'Berry Setting';
+  else if (lower.includes('fruit setting') || lower.includes('fruit-setting')) growthStage = 'Fruit Setting';
+  else if (lower.includes('maturity')) growthStage = 'Maturity';
+
   return {
     plot_id: plotId,
     crop_issue: cropIssue,
     spray_advised: spray,
+    dosage,
+    growth_stage: growthStage,
     estimated_harvest_days: harvestDays,
     projected_yield_tonnes: tonnes,
     yield_grade: lower.includes('grade b') ? 'Grade B' : 'Grade A',
     mrl_risk: mrl.risk,
     mrl_reason: mrl.reason,
+    phi_reason: mrl.reason,
     safe_export_date: safeDate,
     delay_days: delayDays,
     farmer_advisory_text: advisory,

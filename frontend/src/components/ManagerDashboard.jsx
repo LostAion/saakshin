@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Chart from 'chart.js/auto';
-import { RotateCcw, CalendarClock } from 'lucide-react';
+import { RotateCcw, CalendarClock, Truck } from 'lucide-react';
 import { MrlBadge } from './Badges';
 import { PlotGeoMap } from './PlotGeoMap';
 import { PlotLedgerModal } from './PlotLedgerModal';
@@ -158,6 +158,14 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
         </div>
         <div className="h-44">
           <canvas ref={canvasRef} />
+        </div>
+        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-2 text-xs font-bold text-slate-800 bg-emerald-50/70 rounded-xl px-3 py-2">
+          <Truck className="w-4 h-4 text-[#14532D] shrink-0" />
+          <span>
+            14-Day Export Volume: {d14.toFixed(1)} t → Recommended:{' '}
+            {d14 > 0 ? Math.ceil(d14 / 10) : 0} × 10t Reefer Truck
+            {Math.ceil(d14 / 10) === 1 ? '' : 's'}
+          </span>
         </div>
       </div>
 

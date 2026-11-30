@@ -19,6 +19,7 @@ export function App() {
   const [isOffline, setIsOffline] = useState(false);
   const [pendingCount, setPendingCount] = useState(() => getQueue().length);
   const [activePlot, setActivePlot] = useState(null);
+  const [showSyncDrawer, setShowSyncDrawer] = useState(false);
   const [toast, setToast] = useState(null);
 
   function showToast(msg, isAmber = false) {
@@ -183,9 +184,13 @@ export function App() {
               <WifiOff className="w-4 h-4 shrink-0" />
               <span>{isOffline ? t('offlineBanner') : t('pendingSyncBanner')}</span>
             </div>
-            <span className="shrink-0 px-2.5 py-1 rounded-full bg-amber-700 text-white text-xs font-extrabold">
+            <button
+              type="button"
+              onClick={() => setShowSyncDrawer(true)}
+              className="shrink-0 px-2.5 py-1 rounded-full bg-amber-700 hover:bg-amber-800 text-white text-xs font-extrabold cursor-pointer"
+            >
               {t('pendingSyncPill')} ({pendingCount})
-            </span>
+            </button>
           </div>
         )}
 
@@ -206,6 +211,61 @@ export function App() {
           <ManagerDashboard plots={plots} onRefreshPlots={() => fetchPlots(false)} />
         )}
       </main>
+
+      {showSyncDrawer && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center">
+          <div className="bg-slate-50 w-full max-w-lg max-h-[75vh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden shadow-xl">
+            <div className="bg-white px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="font-extrabold text-sm text-slate-900">
+                {t('pendingSyncDrawerTitle')} ({pendingCount})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowSyncDrawer(false)}
+                className="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs"
+              >
+                {t('closeLabel')}
+              </button>
+            </div>
+            <div className="p-4 space-y-2.5 overflow-y-auto">
+              {getQueue().length === 0 ? (
+                <div className="text-xs text-slate-500 text-center py-6">{t('noPendingItems')}</div>
+              ) : (
+                getQueue().map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-white rounded-xl border border-slate-200 p-3 flex items-start gap-3"
+                  >
+                    {item.photo_path && (
+                      <img
+                        src={item.photo_path}
+                        alt="Queued"
+                        className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-extrabold text-[#14532D]">{item.plot_id}</span>
+                        <span className="text-[10px] text-slate-400">
+                          {(item.recorded_at || '').slice(0, 16).replace('T', ' ')}
+                        </span>
+                      </div>
+                      <div className="text-xs font-semibold text-slate-700">
+                        {item.crop_issue} • {item.spray_advised}
+                      </div>
+                      {item.transcript && (
+                        <div className="text-[11px] italic text-slate-500 truncate">
+                          "{item.transcript}"
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div

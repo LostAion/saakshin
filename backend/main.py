@@ -50,6 +50,11 @@ def serve_manifest():
     return FileResponse(STATIC_DIR / "manifest.json", media_type="application/manifest+json")
 
 
+@app.get("/sw.js")
+def serve_sw():
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
+
+
 @app.get("/icon.svg")
 def serve_icon():
     return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")

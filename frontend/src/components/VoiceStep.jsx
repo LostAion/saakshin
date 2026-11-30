@@ -1,46 +1,128 @@
-import { useRef, useState } from 'react';
-import { Mic, Square } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Mic, Square, AlertTriangle } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { parseOfflineText } from '../utils/offlineAndMrl';
+
+const BAR_COUNT = 16;
 
 export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
   const { apiLanguage, t } = useLanguage();
   const [isRecording, setIsRecording] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [hint, setHint] = useState('');
+  const [noiseWarning, setNoiseWarning] = useState('');
+  const [bars, setBars] = useState(() => Array(BAR_COUNT).fill(15));
+
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
+  const startTimeRef = useRef(0);
+  const audioCtxRef = useRef(null);
+  const rafRef = useRef(null);
+  const metricsRef = useRef({ rmsSum: 0, samples: 0, clippingFrames: 0 });
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {});
+      }
+    };
+  }, []);
+
+  function startWaveform(stream) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      source.connect(analyser);
+      audioCtxRef.current = ctx;
+
+      const freqData = new Uint8Array(analyser.frequencyBinCount);
+      const timeData = new Uint8Array(analyser.fftSize);
+      metricsRef.current = { rmsSum: 0, samples: 0, clippingFrames: 0 };
+
+      const tick = () => {
+        analyser.getByteFrequencyData(freqData);
+        analyser.getByteTimeDomainData(timeData);
+
+        let sumSq = 0;
+        let clipped = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const norm = (timeData[i] - 128) / 128;
+          sumSq += norm * norm;
+          if (Math.abs(norm) > 0.94) clipped++;
+        }
+        const rms = Math.sqrt(sumSq / timeData.length);
+        metricsRef.current.rmsSum += rms;
+        metricsRef.current.samples += 1;
+        if (clipped > 4) metricsRef.current.clippingFrames += 1;
+
+        const nextBars = Array.from({ length: BAR_COUNT }, (_, idx) => {
+          const val = freqData[idx % freqData.length] || 0;
+          return Math.max(14, Math.min(100, Math.round((val / 255) * 100)));
+        });
+        setBars(nextBars);
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    } catch {
+      // AudioContext optional
+    }
+  }
+
+  function stopWaveform() {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setBars(Array(BAR_COUNT).fill(15));
+  }
 
   async function toggleRecording() {
     if (isRecording && recorderRef.current) {
       recorderRef.current.stop();
       setIsRecording(false);
+      stopWaveform();
       return;
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setHint(t('simulateVoiceLabel'));
+      setNoiseWarning(t('simulateVoiceLabel'));
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       chunksRef.current = [];
+      startTimeRef.current = Date.now();
       const rec = new MediaRecorder(stream);
       rec.ondataavailable = (ev) => {
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
       rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((tr) => tr.stop());
+        const durationMs = Date.now() - startTimeRef.current;
+        const m = metricsRef.current;
+        const avgRms = m.samples > 0 ? m.rmsSum / m.samples : 0.05;
+
+        if (durationMs < 1200 || avgRms < 0.004 || m.clippingFrames > 25) {
+          setNoiseWarning(t('windNoiseRetry'));
+          return;
+        }
         const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
         await handleAudioBlob(blob);
       };
       rec.start();
+      startWaveform(stream);
       recorderRef.current = rec;
       setIsRecording(true);
-      setHint('');
+      setNoiseWarning('');
     } catch {
-      setHint(t('simulateVoiceLabel'));
+      setNoiseWarning(t('simulateVoiceLabel'));
     }
   }
 
@@ -80,6 +162,7 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
   async function simulateText(text, langOverride) {
     const lang = langOverride || apiLanguage;
     setLoading(true);
+    setNoiseWarning('');
     try {
       if (isOffline) {
         onParsed(parseOfflineText(text, lang, plot.id));
@@ -101,6 +184,13 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
 
   return (
     <div className="space-y-4">
+      {noiseWarning && (
+        <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-3 flex items-start gap-2 text-xs font-bold text-amber-900">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <span>{noiseWarning}</span>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 text-center">
         <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 text-left">
           {t('step2Title')} ({apiLanguage})
@@ -110,17 +200,26 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
           type="button"
           disabled={loading}
           onClick={toggleRecording}
-          className={`w-full py-7 px-4 rounded-2xl text-white font-extrabold text-base flex flex-col items-center justify-center gap-2.5 shadow-md transition ${
-            isRecording ? 'bg-red-700 animate-pulse' : 'bg-[#14532D] hover:bg-[#166534]'
+          className={`w-full py-6 px-4 rounded-2xl text-white font-extrabold text-base flex flex-col items-center justify-center gap-2.5 shadow-md transition ${
+            isRecording ? 'bg-red-700' : 'bg-[#14532D] hover:bg-[#166534]'
           }`}
         >
-          {isRecording ? <Square className="w-9 h-9" /> : <Mic className="w-9 h-9" />}
+          {isRecording ? <Square className="w-8 h-8" /> : <Mic className="w-8 h-8" />}
           <span>{isRecording ? t('recordingStop') : t('tapToRecord')}</span>
+
+          {isRecording && (
+            <div className="flex items-end justify-center gap-1 h-8 pt-1" aria-label="Live audio waveform">
+              {bars.map((h, i) => (
+                <span
+                  key={i}
+                  style={{ height: `${h}%` }}
+                  className="w-1.5 rounded-full bg-white/90 transition-all duration-75"
+                />
+              ))}
+            </div>
+          )}
         </button>
 
-        {hint && (
-          <div className="text-xs font-bold text-amber-800 bg-amber-50 p-2 rounded-lg">{hint}</div>
-        )}
         {loading && <div className="text-xs font-bold text-[#14532D]">{t('parsingVoice')}</div>}
 
         <div className="text-left space-y-2 pt-2 border-t border-slate-100">
@@ -130,7 +229,7 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
               type="button"
               onClick={() =>
                 simulateText(
-                  'Plot 12 Patil farm, north rows madhe thoda powdery mildew aahe, sulfur spray sangitla aahe, 12 divsat harvest hoil, 4 tonnes Grade A.',
+                  'Plot 12 Patil farm, veraison stage, north rows madhe thoda powdery mildew aahe, sulfur spray 2 g/L sangitla aahe, 12 divsat harvest hoil, 4 tonnes Grade A.',
                   'Marathi'
                 )
               }
@@ -142,7 +241,7 @@ export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
               type="button"
               onClick={() =>
                 simulateText(
-                  'Plot 19 Murugan farm, fruit fly problem irukku, neem oil spray pannunga, harvest in 18 days, around 6 tonnes Grade A.',
+                  'Plot 19 Murugan farm, fruit setting stage, fruit fly problem irukku, neem oil 3 ml/L spray pannunga, harvest in 18 days, around 6 tonnes Grade A.',
                   'Tamil'
                 )
               }

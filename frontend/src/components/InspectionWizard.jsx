@@ -31,6 +31,7 @@ export function InspectionWizard({
     const payload = {
       ...fields,
       photo_path: photoUrl,
+      audio_url: draft?.audio_url || null,
       lat: gpsState.lat,
       lng: gpsState.lng,
       simulated_on_site: gpsState.simulatedOnSite,
@@ -125,6 +126,7 @@ export function InspectionWizard({
       {step === 3 && draft && (
         <ReviewStep
           draft={draft}
+          isOffline={isOffline}
           onConfirm={handleConfirm}
           onBack={() => setStep(2)}
         />
