@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, LogOut, WifiOff } from 'lucide-react';
+import { Download, HelpCircle, LogOut, Repeat, WifiOff, X } from 'lucide-react';
 import { useLanguage } from './i18n/LanguageContext';
 import { LoginScreen } from './components/LoginScreen';
 import { AgronomistHome } from './components/AgronomistHome';
@@ -13,6 +13,7 @@ import {
   clearStoredUser,
   dataUrlToBlob,
   getStoredUser,
+  saveStoredUser,
   setUnauthorizedHandler,
   uploadPhotoAsset,
 } from './utils/api';
@@ -36,6 +37,14 @@ export function App() {
   const [showSyncDrawer, setShowSyncDrawer] = useState(false);
   const [showAddPlot, setShowAddPlot] = useState(false);
   const [showSprayCheck, setShowSprayCheck] = useState(false);
+  const [showTour, setShowTour] = useState(() => {
+    try {
+      return localStorage.getItem('saakshin_tour_dismissed_v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [switchingRole, setSwitchingRole] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
 
@@ -175,6 +184,47 @@ export function App() {
     }
   }
 
+  const isDemoUser =
+    user?.email === 'ramesh@saakshin.in' || user?.email === 'anjali@saakshin.in';
+
+  async function handleSwitchDemoRole() {
+    if (!isDemoUser || switchingRole) return;
+    haptics.tap();
+    setSwitchingRole(true);
+    const targetEmail =
+      user.role === 'agronomist' ? 'anjali@saakshin.in' : 'ramesh@saakshin.in';
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ email: targetEmail, pin: '1234' }),
+      });
+      if (!res.ok) throw new Error('Switch failed');
+      const nextUser = await res.json();
+      saveStoredUser(nextUser);
+      setActivePlot(null);
+      setIsOffline(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+      setUser(nextUser);
+      haptics.success();
+      showToast(`Switched to ${nextUser.name} (${nextUser.role})`);
+    } catch {
+      haptics.warn();
+      showToast('Could not switch role while offline.', true);
+    } finally {
+      setSwitchingRole(false);
+    }
+  }
+
+  function dismissTour() {
+    setShowTour(false);
+    try {
+      localStorage.setItem('saakshin_tour_dismissed_v1', '1');
+    } catch {
+      // ignore
+    }
+  }
+
   async function handleLogout() {
     haptics.tap();
     try {
@@ -263,6 +313,33 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => {
+                haptics.tap();
+                setShowTour((v) => !v);
+              }}
+              title="Judge Quick-Tour"
+              className="p-2 rounded-xl bg-[#233829] hover:bg-[#1A2B1F] border border-[#5D7C65] text-[#D8F5CC] transition-colors"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+
+            {isDemoUser && (
+              <button
+                type="button"
+                disabled={switchingRole}
+                onClick={handleSwitchDemoRole}
+                title="Switch Demo Role"
+                className="px-2.5 py-1.5 rounded-xl bg-[#233829] hover:bg-[#1A2B1F] border border-[#5D7C65] text-[#D8F5CC] text-[11px] font-black flex items-center gap-1 transition-colors"
+              >
+                <Repeat className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">
+                  {isManager ? 'Field View' : 'Manager View'}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
               onClick={handleLogout}
               title="Logout"
               className="p-2 rounded-xl bg-[#233829] hover:bg-[#1A2B1F] border border-[#5D7C65] text-white transition-colors"
@@ -274,6 +351,43 @@ export function App() {
       </header>
 
       <main className={`relative z-10 ${containerWidth} mx-auto px-3.5 pt-4 space-y-3.5`}>
+        {showTour && (
+          <div className="kawaii-card-sm bg-[#FFF9ED] border-[#F59E0B] p-3.5 space-y-2 animate-pop-in">
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-xs font-black text-[#243B2A]">
+                {isManager
+                  ? 'Judge Quick-Tour · Export Manager Desk'
+                  : 'Judge Quick-Tour · Field Agronomist Flow'}
+              </div>
+              <button
+                type="button"
+                onClick={dismissTour}
+                className="p-1 rounded-lg hover:bg-amber-200/60 text-[#526B58]"
+                aria-label="Dismiss tour"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="text-[11px] font-semibold text-[#425A48] leading-relaxed">
+              {isManager ? (
+                <>
+                  <b>1)</b> Inspect <b>₹ Export Value at Risk</b> &amp; click any map pin.{' '}
+                  <b>2)</b> Tap <b>Dossier</b> on <b>PLOT-12</b> to view GPS proof, sample crop
+                  photo, scannable QR Lot Passport &amp; Print Certificate.{' '}
+                  <b>3)</b> Tap <b>Re-Check</b>, then switch to <b>Field View</b> to see it pinned!
+                </>
+              ) : (
+                <>
+                  <b>1)</b> Tap <b>PLOT-12</b> → <b>Continue to Voice Log</b> → tap{' '}
+                  <b>Marathi · Sulfur 12d</b> to trigger an EU MRL Hold.{' '}
+                  <b>2)</b> Use <b>Voice Edit</b> (`6t, 25d`) to clear it, then <b>Confirm &amp; Log</b>.{' '}
+                  <b>3)</b> Toggle <b>Offline</b>, log <b>PLOT-19</b>, and toggle <b>Online</b> to
+                  watch auto-sync!
+                </>
+              )}
+            </div>
+          </div>
+        )}
         {!isManager && (isOffline || pendingCount > 0) && (
           <div className="kawaii-card-sm bg-amber-100 border-amber-400 p-3 flex items-center justify-between gap-2 animate-pop-in">
             <div className="flex items-center gap-2 text-xs font-bold text-amber-950">

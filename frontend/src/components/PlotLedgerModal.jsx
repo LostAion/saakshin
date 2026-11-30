@@ -1,8 +1,40 @@
-import { Printer, X, FileCheck2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { Printer, X, FileCheck2, QrCode, ExternalLink } from 'lucide-react';
 import { haptics } from '../utils/haptics';
 import { GeoBadge, MrlBadge } from './Badges';
 
 export function PlotLedgerModal({ plot, onClose }) {
+  const [qrDataUrl, setQrDataUrl] = useState('');
+
+  const passportPath = plot ? `/lot/${encodeURIComponent(plot.id)}` : '';
+  const passportUrl =
+    typeof window !== 'undefined' && passportPath
+      ? `${window.location.origin}${passportPath}`
+      : passportPath;
+
+  useEffect(() => {
+    let active = true;
+    if (!passportUrl) {
+      setQrDataUrl('');
+      return;
+    }
+    QRCode.toDataURL(passportUrl, {
+      width: 140,
+      margin: 1,
+      color: { dark: '#1B2B1F', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [passportUrl]);
+
   if (!plot) return null;
 
   const gateStatus =
@@ -78,6 +110,40 @@ export function PlotLedgerModal({ plot, onClose }) {
             <span>{gateStatus}</span>
           </span>
           <span>{plot.projected_yield_tonnes} t</span>
+        </div>
+
+        {/* Scannable QR Lot Passport Strip */}
+        <div className="bg-white px-4 py-2.5 border-b border-[#CFE0C3] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {qrDataUrl ? (
+              <img
+                src={qrDataUrl}
+                alt={`QR Lot Passport for ${plot.id}`}
+                className="w-14 h-14 rounded-lg border border-[#2E4735] shrink-0 bg-white p-0.5"
+              />
+            ) : (
+              <div className="w-14 h-14 rounded-lg border border-[#CFE0C3] flex items-center justify-center shrink-0">
+                <QrCode className="w-6 h-6 text-[#526B58]" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-black text-[#243B2A]">
+                EU / APEDA Scannable Lot Passport
+              </div>
+              <div className="text-[11px] font-semibold text-[#526B58] truncate">
+                Scan QR on crate/carton to verify live MRL clearance
+              </div>
+            </div>
+          </div>
+          <a
+            href={passportPath}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="no-print shrink-0 kawaii-btn px-2.5 py-1.5 bg-[#FAF6EE] hover:bg-[#EEF9E8] text-[11px] font-black text-[#243B2A] flex items-center gap-1"
+          >
+            <span>Open</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
         </div>
 
         <div className="p-4 space-y-3 overflow-y-auto">

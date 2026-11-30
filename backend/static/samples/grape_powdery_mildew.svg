@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3F24"/>
+      <stop offset="100%" stop-color="#35683E"/>
+    </linearGradient>
+    <radialGradient id="grape" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#D9F99D"/>
+      <stop offset="65%" stop-color="#84CC16"/>
+      <stop offset="100%" stop-color="#4D7C0F"/>
+    </radialGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#bg)"/>
+  <path d="M90 120 C160 40, 290 50, 320 130 C250 180, 140 180, 90 120 Z" fill="#2E7D32" stroke="#14532D" stroke-width="4"/>
+  <path d="M350 75 C440 30, 540 65, 560 140 C480 175, 390 155, 350 75 Z" fill="#3A8D40" stroke="#14532D" stroke-width="4"/>
+  <circle cx="280" cy="170" r="28" fill="url(#grape)" stroke="#365314" stroke-width="3"/>
+  <circle cx="332" cy="168" r="28" fill="url(#grape)" stroke="#365314" stroke-width="3"/>
+  <circle cx="384" cy="174" r="27" fill="url(#grape)" stroke="#365314" stroke-width="3"/>
+  <circle cx="305" cy="214" r="27" fill="url(#grape)" stroke="#365314" stroke-width="3"/>
+  <circle cx="356" cy="214" r="27" fill="url(#grape)" stroke="#365314" stroke-width="3"/>
+  <circle cx="330" cy="256" r="26" fill="url(#grape)" stroke="#365314" stroke-width="3"/>
+  <!-- Mild powdery mildew patches on upper berries/leaf -->
+  <ellipse cx="210" cy="108" rx="22" ry="11" fill="#F8FAFC" opacity="0.72"/>
+  <ellipse cx="284" cy="164" rx="12" ry="8" fill="#F1F5F9" opacity="0.75"/>
+  <ellipse cx="334" cy="212" rx="10" ry="7" fill="#F1F5F9" opacity="0.65"/>
+  <!-- Field Evidence Stamp -->
+  <rect x="16" y="16" width="250" height="54" rx="10" fill="#0F172A" opacity="0.78"/>
+  <text x="28" y="39" fill="#DCFCE7" font-family="monospace" font-size="14" font-weight="bold">PLOT-12 · NASHIK GRAPES</text>
+  <text x="28" y="58" fill="#FDE68A" font-family="monospace" font-size="12">Sample Field Photo · Powdery Mildew</text>
+</svg>

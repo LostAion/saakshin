@@ -16,6 +16,17 @@ import { MrlBadge } from './Badges';
 import { PlotGeoMap } from './PlotGeoMap';
 import { PlotLedgerModal } from './PlotLedgerModal';
 
+function estimateValueLakhs(plot) {
+  const crop = (plot.crop || '').toLowerCase();
+  let lakhsPerTonne = 1.0;
+  if (crop.includes('grape')) lakhsPerTonne = 1.4;
+  else if (crop.includes('mango')) lakhsPerTonne = 1.5;
+  else if (crop.includes('pomegranate')) lakhsPerTonne = 1.2;
+  else if (crop.includes('chill')) lakhsPerTonne = 1.8;
+  else if (crop.includes('onion')) lakhsPerTonne = 0.45;
+  return (Number(plot.projected_yield_tonnes) || 0) * lakhsPerTonne;
+}
+
 export function ManagerDashboard({
   plots,
   onRefreshPlots,
@@ -47,6 +58,10 @@ export function ManagerDashboard({
   const alerts = plots.filter(
     (p) => p.latest_mrl_risk === 'High' || p.latest_mrl_risk === 'Medium'
   );
+  const clearedValueLakhs = plots
+    .filter((p) => p.latest_mrl_risk === 'Low')
+    .reduce((s, p) => s + estimateValueLakhs(p), 0);
+  const heldValueLakhs = alerts.reduce((s, p) => s + estimateValueLakhs(p), 0);
 
   const allInspections = plots.flatMap((p) => p.inspections || []);
   const verifiedCount = allInspections.filter((i) =>
@@ -225,10 +240,16 @@ export function ManagerDashboard({
             {d14Cleared.toFixed(1)}t{' '}
             <span className="text-xs font-bold text-[#526B58]">/ {d14.toFixed(1)}t</span>
           </div>
+          <div className="font-mono text-[10px] font-black text-[#2E7D32] mt-0.5">
+            ₹{clearedValueLakhs.toFixed(1)}L Cleared
+          </div>
         </div>
         <div className="kawaii-card p-3.5 bg-rose-50">
           <div className="text-[11px] font-bold text-rose-800">Active MRL Holds</div>
           <div className="font-mono text-2xl font-black text-rose-700 mt-1">{alerts.length}</div>
+          <div className="font-mono text-[10px] font-black text-rose-800 mt-0.5">
+            ₹{heldValueLakhs.toFixed(1)}L Rejection Prevented
+          </div>
         </div>
         <div className="kawaii-card p-3.5">
           <div className="text-[11px] font-bold text-[#647A6A]">On-Site Geo-Proof</div>

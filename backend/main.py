@@ -74,6 +74,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 app.include_router(auth.router)
 app.include_router(plots.router)
+app.include_router(plots.public_router)
 app.include_router(inspections.router)
 app.include_router(manager.router)
 

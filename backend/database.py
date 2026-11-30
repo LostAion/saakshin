@@ -61,6 +61,7 @@ SEED_PLOTS: List[Dict] = [
                 "yield_grade": "Grade A",
                 "transcript": "Plot 12 Patil farm, veraison stage, north rows madhe thoda powdery mildew aahe, sulfur spray 2 g/L sangitla aahe, 12 divsat harvest hoil, 4 tonnes Grade A.",
                 "language": "Marathi",
+                "photo_url": "/static/samples/grape_powdery_mildew.svg",
                 "geo_status": "Verified On-Site",
                 "distance_km": 0.110,
                 "geo_label": "Verified On-Site (110 m)",
@@ -151,6 +152,7 @@ SEED_PLOTS: List[Dict] = [
                 "yield_grade": "Grade A",
                 "transcript": "Plot 19 Murugan farm, fruit fly problem irukku, neem oil spray pannunga, harvest in 18 days, around 6 tonnes Grade A.",
                 "language": "Tamil",
+                "photo_url": "/static/samples/mango_orchard.svg",
                 "geo_status": "Verified On-Site",
                 "distance_km": 0.120,
                 "geo_label": "Verified On-Site (120 m)",
@@ -364,6 +366,13 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         if col not in insp_cols:
             conn.execute(f"ALTER TABLE inspections ADD COLUMN {col} {col_def}")
 
+    conn.execute(
+        "UPDATE inspections SET photo_url = '/static/samples/grape_powdery_mildew.svg' WHERE id = 'insp-12-2' AND photo_url IS NULL"
+    )
+    conn.execute(
+        "UPDATE inspections SET photo_url = '/static/samples/mango_orchard.svg' WHERE id = 'insp-19-2' AND photo_url IS NULL"
+    )
+
     user_rows = conn.execute("SELECT id, pin FROM users").fetchall()
     for row in user_rows:
         if not is_hashed_pin(row["pin"]):
@@ -434,8 +443,8 @@ def _seed_data(conn: sqlite3.Connection) -> None:
                     insp["geo_status"],
                     float(insp["distance_km"]),
                     insp["geo_label"],
-                    None,
-                    None,
+                    insp.get("photo_url"),
+                    insp.get("audio_url"),
                     advisory,
                     lang,
                     insp["created_at"],
