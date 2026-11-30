@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 MrlRiskLevel = Literal["Low", "Medium", "High"]
@@ -25,11 +25,15 @@ class InspectionStructured(BaseModel):
     plot_id: str
     crop_issue: str
     spray_advised: str
+    dosage: str = "Standard label dose"
+    growth_stage: str = "Pre-Harvest"
     estimated_harvest_days: int = Field(ge=0, le=365)
     projected_yield_tonnes: float = Field(ge=0.0)
     yield_grade: str = "Grade A"
     mrl_risk: MrlRiskLevel
     mrl_reason: str
+    phi_days: int = 0
+    phi_reason: str = ""
     safe_export_date: str
     delay_days: int = 0
     farmer_advisory_text: str = ""
@@ -40,6 +44,7 @@ class InspectionStructured(BaseModel):
     transcript: str = ""
     language: str = "English"
     stt_provider: str = "deterministic"
+    audio_url: Optional[str] = None
 
 
 class TextInspectRequest(BaseModel):
@@ -48,16 +53,25 @@ class TextInspectRequest(BaseModel):
     plot_id: Optional[str] = None
 
 
+class VoiceCorrectRequest(BaseModel):
+    current_inspection: Dict[str, Any]
+    correction_text: str
+    language: str = "en"
+
+
 class InspectionCreate(BaseModel):
     plot_id: str
     crop_issue: str
     spray_advised: str
+    dosage: str = "Standard label dose"
+    growth_stage: str = "Pre-Harvest"
     estimated_harvest_days: int = Field(ge=0, le=365)
     projected_yield_tonnes: float = Field(ge=0.0)
     yield_grade: str = "Grade A"
     transcript: str = ""
     language: str = "English"
     photo_path: Optional[str] = None
+    audio_url: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
     simulated_on_site: bool = False
@@ -70,11 +84,14 @@ class InspectionRecord(InspectionCreate):
     id: str
     mrl_risk: MrlRiskLevel
     mrl_reason: str
+    phi_days: int = 0
+    phi_reason: str = ""
     safe_export_date: str
     delay_days: int = 0
     farmer_advisory_text: str = ""
     geo_status: str = "Verified On-Site"
     distance_meters: float = 0.0
+    distance_km: float = 0.0
     geo_label: str = "Verified On-Site (85 m)"
     created_at: str
 
@@ -85,6 +102,8 @@ class PlotSummary(BaseModel):
     farmer: str
     crop: str
     region: str
+    survey_no: str
+    acreage: float
     area_acres: float
     lat: float
     lng: float
