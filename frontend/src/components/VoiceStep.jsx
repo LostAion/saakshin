@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { parseOfflineText } from '../utils/offlineAndMrl';
 
-export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
+export function VoiceStep({ plot, isOffline, onParsed, onBack }) {
+  const { apiLanguage, t } = useLanguage();
   const [isRecording, setIsRecording] = useState(false);
   const [loading, setLoading] = useState(false);
   const [hint, setHint] = useState('');
@@ -17,7 +19,7 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setHint('Mic unavailable — tap one of the Simulate Voice Note chips below.');
+      setHint(t('simulateVoiceLabel'));
       return;
     }
 
@@ -38,7 +40,7 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
       setIsRecording(true);
       setHint('');
     } catch {
-      setHint('Mic permission denied — tap one of the Simulate Voice Note chips below.');
+      setHint(t('simulateVoiceLabel'));
     }
   }
 
@@ -49,7 +51,7 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
         onParsed(
           parseOfflineText(
             `${plot.id} routine field check, neem oil spray advised, harvest in 18 days, 5 tonnes Grade A.`,
-            language,
+            apiLanguage,
             plot.id
           )
         );
@@ -57,7 +59,7 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
       }
       const form = new FormData();
       form.append('file', blob, 'inspection.webm');
-      form.append('language', language);
+      form.append('language', apiLanguage);
       form.append('plot_id', plot.id);
       const res = await fetch('/api/inspect/audio', { method: 'POST', body: form });
       if (!res.ok) throw new Error('Audio inspection failed');
@@ -66,7 +68,7 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
       onParsed(
         parseOfflineText(
           `${plot.id} field note recorded, sulfur spray advised, harvest in 12 days, 4 tonnes Grade A.`,
-          language,
+          apiLanguage,
           plot.id
         )
       );
@@ -76,7 +78,7 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
   }
 
   async function simulateText(text, langOverride) {
-    const lang = langOverride || language;
+    const lang = langOverride || apiLanguage;
     setLoading(true);
     try {
       if (isOffline) {
@@ -101,7 +103,7 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 text-center">
         <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500 text-left">
-          Step 2 of 3 — Voice Inspection ({language})
+          {t('step2Title')} ({apiLanguage})
         </div>
 
         <button
@@ -113,14 +115,16 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
           }`}
         >
           {isRecording ? <Square className="w-9 h-9" /> : <Mic className="w-9 h-9" />}
-          <span>{isRecording ? 'Recording... Tap to Stop & Parse' : 'Tap to Record Inspection'}</span>
+          <span>{isRecording ? t('recordingStop') : t('tapToRecord')}</span>
         </button>
 
-        {hint && <div className="text-xs font-bold text-amber-800 bg-amber-50 p-2 rounded-lg">{hint}</div>}
-        {loading && <div className="text-xs font-bold text-[#14532D]">Parsing vernacular inspection...</div>}
+        {hint && (
+          <div className="text-xs font-bold text-amber-800 bg-amber-50 p-2 rounded-lg">{hint}</div>
+        )}
+        {loading && <div className="text-xs font-bold text-[#14532D]">{t('parsingVoice')}</div>}
 
         <div className="text-left space-y-2 pt-2 border-t border-slate-100">
-          <div className="text-[11px] font-bold text-slate-500">Simulate Voice Note (Demo Safety Net):</div>
+          <div className="text-[11px] font-bold text-slate-500">{t('simulateVoiceLabel')}</div>
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -164,7 +168,7 @@ export function VoiceStep({ plot, language, isOffline, onParsed, onBack }) {
         onClick={onBack}
         className="text-xs font-bold text-slate-500 underline px-2 py-1"
       >
-        ← Back to Photo & GPS
+        {t('backPhotoGps')}
       </button>
     </div>
   );

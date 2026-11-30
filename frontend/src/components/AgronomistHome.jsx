@@ -1,12 +1,15 @@
 import { AlertTriangle, ChevronRight, MapPin } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { MrlBadge } from './Badges';
 
 export function AgronomistHome({ plots, onSelectPlot }) {
+  const { t } = useLanguage();
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-          Step 1 — Select Assigned Plot ({plots.length})
+          {t('selectPlotHeader')} ({plots.length})
         </h2>
       </div>
 
@@ -27,7 +30,7 @@ export function AgronomistHome({ plots, onSelectPlot }) {
                 {flagged && (
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600 text-white text-[11px] font-extrabold">
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    <span>Manager Re-Check Requested</span>
+                    <span>{t('recheckBadge')}</span>
                   </div>
                 )}
                 <div className="font-extrabold text-base text-slate-900 truncate">{plot.name}</div>
@@ -39,13 +42,14 @@ export function AgronomistHome({ plots, onSelectPlot }) {
                 </div>
                 {flagged && plot.recheck_note && (
                   <div className="text-xs font-bold text-red-800 bg-red-100/80 rounded-lg px-2.5 py-1.5">
-                    Note: "{plot.recheck_note}"
+                    {t('notePrefix')}: "{plot.recheck_note}"
                   </div>
                 )}
-                <div className="flex items-center gap-2 pt-0.5">
+                <div className="flex items-center gap-2 pt-0.5 flex-wrap">
                   <MrlBadge risk={plot.latest_mrl_risk} compact />
                   <span className="text-[11px] font-bold text-slate-500">
-                    Harvest: {plot.latest_harvest_days}d • Safe Export: {plot.latest_safe_export_date}
+                    {t('harvestLabel')}: {plot.latest_harvest_days} {t('daysUnit')} •{' '}
+                    {t('safeExportLabel')}: {plot.latest_safe_export_date}
                   </span>
                 </div>
               </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Volume2, CheckCircle2, CalendarClock } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import {
   buildAdvisoryLocal,
   classifyMrlLocal,
@@ -7,7 +8,8 @@ import {
 } from '../utils/offlineAndMrl';
 import { MrlBadge } from './Badges';
 
-export function ReviewStep({ draft, language, onConfirm, onBack }) {
+export function ReviewStep({ draft, onConfirm, onBack }) {
+  const { apiLanguage, t } = useLanguage();
   const [plotId, setPlotId] = useState(draft.plot_id);
   const [cropIssue, setCropIssue] = useState(draft.crop_issue);
   const [spray, setSpray] = useState(draft.spray_advised);
@@ -25,7 +27,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
     Number(harvestDays) || 14,
     safeDate,
     delayDays,
-    language
+    apiLanguage
   );
 
   function speakSummary() {
@@ -57,7 +59,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
         projected_yield_tonnes: Number(tonnes) || 4.0,
         yield_grade: grade,
         transcript: draft.transcript || '',
-        language: draft.language || language,
+        language: apiLanguage,
         farmer_advisory_text: advisory,
         safe_export_date: safeDate,
         delay_days: delayDays,
@@ -76,11 +78,9 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
     <div className="space-y-3">
       {isAmbiguous && (
         <div className="bg-amber-50 border-2 border-amber-500 rounded-2xl p-3.5 space-y-2">
-          <div className="text-xs font-extrabold text-amber-900">
-            ⚠️ {draft.ambiguity_warning || 'High wind noise / ambiguous tonnage detected'}
-          </div>
+          <div className="text-xs font-extrabold text-amber-900">⚠️ {t('windWarning')}</div>
           <div className="text-xs font-bold text-slate-800">
-            Did you mean {options[0]} tonnes or {options[1]} tonnes?
+            {t('didYouMean', { a: options[0], b: options[1] })}
           </div>
           <div className="flex gap-2">
             {options.map((opt) => (
@@ -103,12 +103,11 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
       <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-            Step 3 of 3 — Review & Confirm
+            {t('step3Title')}
           </div>
           <MrlBadge risk={mrl.risk} />
         </div>
 
-        {/* PHI Safe Export Date Callout */}
         <div
           className={`rounded-xl px-3 py-2.5 border flex items-start gap-2 text-xs ${
             delayDays > 0
@@ -118,15 +117,18 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
         >
           <CalendarClock className="w-4 h-4 shrink-0 mt-0.5" />
           <div className="font-bold">
+            {t('earliestSafeExport')}: {safeDate} —{' '}
             {delayDays > 0
-              ? `Earliest Safe Export: ${safeDate} — delay harvest by ${delayDays} days to clear EU MRL`
-              : `Earliest Safe Export: ${safeDate} — EU MRL compliant`}
+              ? t('delayHarvestSuffix', { days: delayDays })
+              : t('compliantSuffix')}
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">1. Plot ID</label>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+              {t('fieldPlotId')}
+            </label>
             <input
               value={plotId}
               onChange={(e) => setPlotId(e.target.value)}
@@ -135,7 +137,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
           </div>
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">
-              4. Harvest (Days)
+              {t('fieldHarvestEta')}
             </label>
             <input
               type="number"
@@ -148,7 +150,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
 
         <div>
           <label className="block text-[11px] font-bold text-slate-500 mb-1">
-            2. Crop Issue / Pest
+            {t('fieldCropIssue')}
           </label>
           <input
             value={cropIssue}
@@ -159,7 +161,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
 
         <div>
           <label className="block text-[11px] font-bold text-slate-500 mb-1">
-            3. Spray / Chemical Advised
+            {t('fieldSprayAdvised')}
           </label>
           <input
             value={spray}
@@ -171,7 +173,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">
-              5. Projected Yield (t)
+              {t('fieldProjectedYield')}
             </label>
             <input
               type="number"
@@ -186,7 +188,9 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
             />
           </div>
           <div>
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">Grade</label>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">
+              {t('fieldGrade')}
+            </label>
             <select
               value={grade}
               onChange={(e) => setGrade(e.target.value)}
@@ -205,7 +209,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
             className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs flex items-center gap-1.5"
           >
             <Volume2 className="w-4 h-4" />
-            <span>Readback</span>
+            <span>{t('readback')}</span>
           </button>
           <button
             type="button"
@@ -214,7 +218,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
             className="flex-1 py-2.5 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>{saving ? 'Logging...' : 'Confirm & Log'}</span>
+            <span>{saving ? t('logging') : t('confirmAndLog')}</span>
           </button>
         </div>
       </div>
@@ -224,7 +228,7 @@ export function ReviewStep({ draft, language, onConfirm, onBack }) {
         onClick={onBack}
         className="text-xs font-bold text-slate-500 underline px-2 py-1"
       >
-        ← Re-record Voice Note
+        {t('reRecordVoice')}
       </button>
     </div>
   );

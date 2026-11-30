@@ -4,18 +4,24 @@ import io
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
+import database
 from schemas import PlotSummary, RecheckRequest
-from store import store
 
 router = APIRouter(prefix="/api", tags=["manager"])
 
 
 @router.post("/plots/{plot_id}/request-recheck", response_model=PlotSummary)
 def request_recheck(plot_id: str, payload: RecheckRequest):
-    updated = store.request_recheck(plot_id, payload.note)
+    updated = database.request_recheck(plot_id, payload.note)
     if updated is None:
         raise HTTPException(status_code=404, detail=f"Plot {plot_id} not found")
     return updated
+
+
+@router.post("/demo/reset")
+def reset_demo():
+    database.reset_demo_data()
+    return {"status": "reset", "plots": len(database.list_plots())}
 
 
 @router.get("/export/csv")
@@ -50,7 +56,7 @@ def export_csv():
             "transcript",
         ]
     )
-    for plot in store.list_plots():
+    for plot in database.list_plots():
         for insp in plot.inspections:
             writer.writerow(
                 [

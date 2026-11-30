@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, LogOut, Sprout, WifiOff } from 'lucide-react';
+import { useLanguage } from './i18n/LanguageContext';
 import { LoginScreen } from './components/LoginScreen';
 import { AgronomistHome } from './components/AgronomistHome';
 import { InspectionWizard } from './components/InspectionWizard';
@@ -11,12 +12,10 @@ import {
   saveQueue,
 } from './utils/offlineAndMrl';
 
-const LANGUAGES = ['Marathi', 'Hindi', 'Tamil', 'Kannada', 'Telugu', 'English'];
-
 export function App() {
+  const { langCode, setLanguage, languages, t } = useLanguage();
   const [user, setUser] = useState(null);
   const [plots, setPlots] = useState([]);
-  const [language, setLanguage] = useState('Marathi');
   const [isOffline, setIsOffline] = useState(false);
   const [pendingCount, setPendingCount] = useState(() => getQueue().length);
   const [activePlot, setActivePlot] = useState(null);
@@ -76,7 +75,7 @@ export function App() {
         saveQueue(remaining);
         setPendingCount(remaining.length);
         if (synced > 0) {
-          showToast(`Auto-synced ${synced} offline inspection(s) to Export Ledger!`);
+          showToast(`Auto-synced ${synced} offline inspection(s) to SQLite Ledger!`);
         }
       }
       await fetchPlots(false);
@@ -94,25 +93,24 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-10">
-      {/* Separate Role-Specific Top Bar */}
       {user.role === 'agronomist' ? (
         <header className="sticky top-0 z-30 bg-[#14532D] text-white shadow-md">
           <div className="max-w-lg mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sprout className="w-5 h-5" />
-              <span className="font-black text-base tracking-tight">Saakshin</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <Sprout className="w-5 h-5 shrink-0" />
+              <span className="font-black text-base tracking-tight truncate">{t('appName')}</span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <select
                 aria-label="Language"
-                value={language}
+                value={langCode}
                 onChange={(e) => setLanguage(e.target.value)}
-                className="bg-[#166534] border border-white/25 rounded-full px-2.5 py-1 text-xs font-bold text-white focus:outline-none"
+                className="bg-[#166534] border border-white/25 rounded-full px-2.5 py-1 text-xs font-bold text-white focus:outline-none max-w-[125px]"
               >
-                {LANGUAGES.map((l) => (
-                  <option key={l} value={l} className="text-slate-900">
-                    {l}
+                {languages.map((l) => (
+                  <option key={l.code} value={l.code} className="text-slate-900">
+                    {l.label}
                   </option>
                 ))}
               </select>
@@ -126,7 +124,7 @@ export function App() {
                     : 'bg-emerald-100 text-emerald-900 border-emerald-300'
                 }`}
               >
-                <span>{isOffline ? 'Offline' : 'Online'}</span>
+                <span>{isOffline ? t('offline') : t('online')}</span>
                 {pendingCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded-full bg-amber-700 text-white text-[10px]">
                     {pendingCount}
@@ -183,14 +181,10 @@ export function App() {
           <div className="bg-amber-50 border-2 border-amber-500 rounded-xl p-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
               <WifiOff className="w-4 h-4 shrink-0" />
-              <span>
-                {isOffline
-                  ? 'Offline Mode — saving inspections locally'
-                  : 'Pending local inspections ready to sync'}
-              </span>
+              <span>{isOffline ? t('offlineBanner') : t('pendingSyncBanner')}</span>
             </div>
             <span className="shrink-0 px-2.5 py-1 rounded-full bg-amber-700 text-white text-xs font-extrabold">
-              Pending Sync ({pendingCount})
+              {t('pendingSyncPill')} ({pendingCount})
             </span>
           </div>
         )}
@@ -200,7 +194,6 @@ export function App() {
             <InspectionWizard
               plot={activePlot}
               user={user}
-              language={language}
               isOffline={isOffline}
               onQueueUpdated={setPendingCount}
               onCompleted={() => fetchPlots(isOffline)}

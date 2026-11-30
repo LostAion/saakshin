@@ -12,7 +12,7 @@ from schemas import (
 )
 from services.risk_engine import parse_transcript
 from services.sarvam_client import transcribe_audio_with_fallback
-from store import store
+import database
 
 router = APIRouter(prefix="/api", tags=["inspections"])
 
@@ -66,4 +66,4 @@ def inspect_text(payload: TextInspectRequest):
 
 @router.post("/inspections", response_model=InspectionRecord)
 def create_inspection(payload: InspectionCreate):
-    return store.add_inspection(payload)
+    return database.add_inspection(payload)

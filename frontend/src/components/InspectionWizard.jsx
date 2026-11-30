@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { getQueue, saveQueue } from '../utils/offlineAndMrl';
 import { CameraStep } from './CameraStep';
 import { VoiceStep } from './VoiceStep';
@@ -9,13 +10,13 @@ import { SuccessStep } from './SuccessStep';
 export function InspectionWizard({
   plot,
   user,
-  language,
   isOffline,
   onQueueUpdated,
   onCompleted,
   onCancel,
 }) {
-  const [step, setStep] = useState(1); // 1=Camera, 2=Voice, 3=Review, 4=Success
+  const { t } = useLanguage();
+  const [step, setStep] = useState(1);
   const [photoUrl, setPhotoUrl] = useState(null);
   const [gpsState, setGpsState] = useState({
     lat: null,
@@ -86,12 +87,14 @@ export function InspectionWizard({
             className="text-xs font-bold text-slate-600 flex items-center gap-1"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Plots</span>
+            <span>{t('backToPlots')}</span>
           </button>
           <div className="text-xs font-extrabold text-[#14532D] truncate max-w-[180px]">
             {plot.name}
           </div>
-          <div className="text-[11px] font-bold text-slate-400">Step {step}/3</div>
+          <div className="text-[11px] font-bold text-slate-400">
+            {t('stepOf3')} {step}/3
+          </div>
         </div>
       )}
 
@@ -110,7 +113,6 @@ export function InspectionWizard({
       {step === 2 && (
         <VoiceStep
           plot={plot}
-          language={language}
           isOffline={isOffline}
           onParsed={(parsed) => {
             setDraft(parsed);
@@ -123,7 +125,6 @@ export function InspectionWizard({
       {step === 3 && draft && (
         <ReviewStep
           draft={draft}
-          language={language}
           onConfirm={handleConfirm}
           onBack={() => setStep(2)}
         />

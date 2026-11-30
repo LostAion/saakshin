@@ -1,4 +1,7 @@
+import { useLanguage } from '../i18n/LanguageContext';
+
 export function MrlBadge({ risk, compact = false }) {
+  const { t } = useLanguage();
   const r = (risk || 'Low').toLowerCase();
   const styles =
     r === 'high'
@@ -7,13 +10,16 @@ export function MrlBadge({ risk, compact = false }) {
       ? 'bg-amber-100 text-amber-800 border-amber-300'
       : 'bg-emerald-100 text-emerald-800 border-emerald-300';
 
+  const riskLabel =
+    r === 'high' ? t('riskHigh') : r === 'medium' ? t('riskMedium') : t('riskLow');
+
   return (
     <span
       className={`inline-flex items-center rounded-full border font-extrabold ${styles} ${
         compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
       }`}
     >
-      MRL: {risk}
+      {t('mrlRisk')}: {riskLabel}
     </span>
   );
 }

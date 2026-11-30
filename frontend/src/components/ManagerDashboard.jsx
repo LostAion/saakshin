@@ -8,6 +8,7 @@ import { PlotLedgerModal } from './PlotLedgerModal';
 export function ManagerDashboard({ plots, onRefreshPlots }) {
   const [selectedPlot, setSelectedPlot] = useState(null);
   const [requestingId, setRequestingId] = useState(null);
+  const [resetting, setResetting] = useState(false);
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
 
@@ -60,7 +61,17 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
         scales: { y: { beginAtZero: true } },
       },
     });
-    return () => {
+    async function handleResetDemo() {
+    setResetting(true);
+    try {
+      await fetch('/api/demo/reset', { method: 'POST' });
+      await onRefreshPlots();
+    } finally {
+      setResetting(false);
+    }
+  }
+
+  return () => {
       if (chartRef.current) {
         chartRef.current.destroy();
         chartRef.current = null;
@@ -79,6 +90,16 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
       await onRefreshPlots();
     } finally {
       setRequestingId(null);
+    }
+  }
+
+  async function handleResetDemo() {
+    setResetting(true);
+    try {
+      await fetch('/api/demo/reset', { method: 'POST' });
+      await onRefreshPlots();
+    } finally {
+      setResetting(false);
     }
   }
 
@@ -147,7 +168,17 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
         </div>
         {alerts.map((plot) => {
           const latest = plot.inspections?.[0];
-          return (
+          async function handleResetDemo() {
+    setResetting(true);
+    try {
+      await fetch('/api/demo/reset', { method: 'POST' });
+      await onRefreshPlots();
+    } finally {
+      setResetting(false);
+    }
+  }
+
+  return (
             <div
               key={plot.id}
               className="bg-white rounded-2xl border border-slate-200 p-3.5 space-y-2.5"
@@ -221,6 +252,17 @@ export function ManagerDashboard({ plots, onRefreshPlots }) {
       </div>
 
       <PlotLedgerModal plot={selectedPlot} onClose={() => setSelectedPlot(null)} />
+
+      <div className="pt-4 pb-2 text-center">
+        <button
+          type="button"
+          disabled={resetting}
+          onClick={handleResetDemo}
+          className="text-[11px] font-bold text-slate-400 hover:text-red-600 underline transition"
+        >
+          {resetting ? 'Resetting SQLite Demo Data...' : 'Reset Demo Data'}
+        </button>
+      </div>
     </div>
   );
 }

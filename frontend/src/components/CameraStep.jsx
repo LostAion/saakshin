@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Camera, MapPin, ArrowRight } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 import { haversineMeters } from '../utils/offlineAndMrl';
 import { PlotGeoMap } from './PlotGeoMap';
 
@@ -12,6 +13,7 @@ export function CameraStep({
   onGpsChange,
   onNext,
 }) {
+  const { t } = useLanguage();
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
@@ -60,34 +62,36 @@ export function CameraStep({
     reader.readAsDataURL(file);
   }
 
-  let geoLabel = 'Acquiring GPS...';
+  let geoLabel = t('acquiringGps');
   let isInside = gpsState.simulatedOnSite;
   if (gpsState.simulatedOnSite) {
-    geoLabel = 'Verified On-Site (45 m — Simulated)';
+    geoLabel = `${t('verifiedOnSite')} (45 m)`;
     isInside = true;
   } else if (gpsState.lat != null && gpsState.lng != null) {
     const distM = haversineMeters(plot.lat, plot.lng, gpsState.lat, gpsState.lng);
     if (distM <= 2000) {
-      geoLabel = `Verified On-Site (${Math.round(distM)} m)`;
+      geoLabel = `${t('verifiedOnSite')} (${Math.round(distM)} m)`;
       isInside = true;
     } else {
-      geoLabel = `Off-Site Entry (${(distM / 1000).toFixed(1)} km away)`;
+      geoLabel = `${t('offSiteEntry')} (${(distM / 1000).toFixed(1)} km)`;
       isInside = false;
     }
   } else if (gpsState.error) {
-    geoLabel = 'GPS unavailable (will log as Off-Site)';
+    geoLabel = t('gpsUnavailable');
   }
 
   return (
     <div className="space-y-3.5">
       <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
         <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-          Step 1 of 3 — Snap Crop Evidence & GPS
+          {t('step1Title')}
         </div>
 
         <label className="w-full py-4 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer shadow">
           <Camera className="w-5 h-5" />
-          <span>{uploading ? 'Uploading Photo...' : photoUrl ? 'Retake Crop Photo' : 'Snap Crop Photo'}</span>
+          <span>
+            {uploading ? t('uploadingPhoto') : photoUrl ? t('retakePhoto') : t('snapPhoto')}
+          </span>
           <input
             type="file"
             accept="image/*"
@@ -105,7 +109,6 @@ export function CameraStep({
           />
         )}
 
-        {/* Geofence Status + Mini-Map Preview */}
         <div className="space-y-2 pt-1">
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 font-bold text-slate-700">
@@ -124,7 +127,7 @@ export function CameraStep({
           />
 
           <label className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 cursor-pointer">
-            <span className="text-xs font-bold text-slate-700">Simulate On-Site GPS (2 km geofence)</span>
+            <span className="text-xs font-bold text-slate-700">{t('simulateGps')}</span>
             <input
               type="checkbox"
               checked={gpsState.simulatedOnSite}
@@ -143,14 +146,14 @@ export function CameraStep({
           onClick={onNext}
           className="text-xs font-bold text-slate-500 underline px-2 py-2"
         >
-          Skip Photo
+          {t('skipPhoto')}
         </button>
         <button
           type="button"
           onClick={onNext}
           className="flex-1 py-3 px-4 rounded-xl bg-[#14532D] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow"
         >
-          <span>Continue to Voice Log</span>
+          <span>{t('continueVoice')}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
