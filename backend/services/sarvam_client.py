@@ -1,0 +1,87 @@
+import logging
+import os
+from typing import Optional, Tuple
+
+import httpx
+from dotenv import load_dotenv
+
+load_dotenv()
+
+logger = logging.getLogger("saakshin.sarvam")
+
+SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
+AGRI_KEYTERMS = "powdery mildew, sulfur spray, Grade A, tonnes, Plot"
+
+LANGUAGE_CODE_MAP = {
+    "marathi": "mr-IN",
+    "hindi": "hi-IN",
+    "tamil": "ta-IN",
+    "kannada": "kn-IN",
+    "telugu": "te-IN",
+    "english": "en-IN",
+}
+
+FALLBACK_BY_PLOT = {
+    "PLOT-12": "Plot 12 Patil farm, north rows madhe thoda powdery mildew aahe, sulfur spray sangitla aahe, 12 divsat harvest hoil, 4 tonnes Grade A.",
+    "PLOT-07": "Plot 07 Deshmukh farm, minor thrips on east edge, neem oil spray advised, harvest in 20 days, 5.5 tonnes Grade A.",
+    "PLOT-19": "Plot 19 Murugan farm, fruit fly problem irukku, neem oil spray pannunga, harvest in 18 days, around 6 tonnes Grade A.",
+    "PLOT-04": "Plot 04 Reddy farm, leaf curl spotted in block B, imidacloprid spray advised, harvest in 10 days, 3.5 tonnes Grade A.",
+    "PLOT-22": "Plot 22 Kulkarni farm, purple blotch mild symptoms, mancozeb spray advised, harvest in 25 days, 8 tonnes Grade A.",
+}
+
+
+def resolve_language_code(language: str) -> str:
+    key = (language or "English").strip().lower()
+    if key in LANGUAGE_CODE_MAP:
+        return LANGUAGE_CODE_MAP[key]
+    if "-" in language:
+        return language
+    return "en-IN"
+
+
+async def transcribe_audio_with_fallback(
+    audio_bytes: bytes,
+    filename: str,
+    content_type: Optional[str],
+    language: str,
+    plot_id: Optional[str],
+) -> Tuple[str, str]:
+    """
+    Calls Sarvam STT (saaras:v4 with agricultural keyterms).
+    Gracefully falls back to deterministic transcript if SARVAM_API_KEY is missing or fails.
+    Returns (transcript_text, provider_name).
+    """
+    api_key = os.getenv("SARVAM_API_KEY", "").strip()
+    model = os.getenv("SARVAM_STT_MODEL", "saaras:v4").strip() or "saaras:v4"
+    lang_code = resolve_language_code(language)
+
+    if api_key and audio_bytes:
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                files = {
+                    "file": (
+                        filename or "inspection.m4a",
+                        audio_bytes,
+                        content_type or "audio/m4a",
+                    )
+                }
+                data = {
+                    "model": model,
+                    "language_code": lang_code,
+                    "mode": "transcribe",
+                    "prompt": AGRI_KEYTERMS,
+                }
+                headers = {"api-subscription-key": api_key}
+                resp = await client.post(SARVAM_STT_URL, headers=headers, data=data, files=files)
+                if resp.status_code < 400:
+                    payload = resp.json()
+                    transcript = (payload.get("transcript") or "").strip()
+                    if transcript:
+                        return transcript, f"sarvam/{model}"
+                else:
+                    logger.warning("Sarvam STT HTTP %s: %s", resp.status_code, resp.text[:200])
+        except Exception as exc:
+            logger.warning("Sarvam STT failed, using deterministic fallback: %s", exc)
+
+    fallback_plot = plot_id if plot_id in FALLBACK_BY_PLOT else "PLOT-12"
+    return FALLBACK_BY_PLOT[fallback_plot], "deterministic"

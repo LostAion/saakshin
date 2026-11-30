@@ -1,0 +1,11 @@
+# Python / FastAPI
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.env
+backend/data/store.json
+*.pyc
+
+# OS / Editor
+.DS_Store
+Thumbs.db

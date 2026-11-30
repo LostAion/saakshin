@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#14532D" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <title>Saakshin — Field Inspection & Export Traceability</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen pb-10">
+
+  <!-- Top AppBar -->
+  <header class="sticky top-0 z-30 bg-[#14532D] text-white shadow-md">
+    <div class="max-w-lg mx-auto px-3 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 shrink-0">
+        <img src="/static/icon.svg" alt="Saakshin" class="w-7 h-7 rounded-lg" />
+        <span class="font-extrabold text-lg tracking-tight">Saakshin</span>
+      </div>
+
+      <!-- Role Switcher -->
+      <div class="flex bg-[#166534] rounded-lg p-0.5 border border-white/25 text-xs font-bold">
+        <button id="roleBtnAgronomist" onclick="setRole('agronomist')"
+          class="px-2.5 py-1 rounded-md bg-white text-[#14532D] transition">Agronomist</button>
+        <button id="roleBtnManager" onclick="setRole('manager')"
+          class="px-2.5 py-1 rounded-md text-white transition">Manager</button>
+      </div>
+    </div>
+
+    <!-- Sub-bar: Language Dropdown & Offline Mode Toggle -->
+    <div class="max-w-lg mx-auto px-3 pb-2.5 flex items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-1.5 bg-[#166534] px-2.5 py-1.5 rounded-lg border border-white/20">
+        <span class="opacity-80">Lang:</span>
+        <select id="languageSelect" class="bg-transparent font-bold text-white focus:outline-none cursor-pointer">
+          <option value="Marathi" class="text-slate-900">Marathi</option>
+          <option value="Hindi" class="text-slate-900">Hindi</option>
+          <option value="Tamil" class="text-slate-900">Tamil</option>
+          <option value="Kannada" class="text-slate-900">Kannada</option>
+          <option value="Telugu" class="text-slate-900">Telugu</option>
+          <option value="English" class="text-slate-900">English</option>
+        </select>
+      </div>
+
+      <button id="offlineToggleBtn" onclick="toggleOfflineMode()"
+        class="flex items-center gap-2 px-3 py-1.5 rounded-full font-bold border transition bg-emerald-100 text-emerald-900 border-emerald-300">
+        <span id="offlineDot" class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+        <span id="offlineLabel">Online</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-lg mx-auto px-3 pt-3 space-y-3">
+    <!-- Toast Notification -->
+    <div id="toastBox" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[92%] px-4 py-3 rounded-xl shadow-lg text-sm font-bold text-white bg-[#14532D]"></div>
+
+    <!-- Offline Banner + Pending Sync Pill -->
+    <div id="offlineBanner" class="hidden bg-amber-50 border-2 border-amber-500 rounded-xl p-3 flex items-center justify-between gap-2">
+      <div class="text-xs font-bold text-amber-900">
+        <span id="offlineBannerText">Offline Mode Active — saving inspections locally</span>
+      </div>
+      <span id="pendingSyncPill" class="shrink-0 px-2.5 py-1 rounded-full bg-amber-700 text-white text-xs font-extrabold">
+        Pending Sync (0)
+      </span>
+    </div>
+
+    <!-- ==================== AGRONOMIST VIEW ==================== -->
+    <section id="agronomistView" class="space-y-3">
+      <div>
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+          Assigned Export Plots
+        </div>
+        <div id="plotCardsStrip" class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1"></div>
+      </div>
+
+      <!-- Voice Capture + Camera Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+        <button id="recordBtn" onclick="toggleRecording()"
+          class="w-full py-4 px-4 rounded-xl bg-[#14532D] active:scale-[0.99] text-white font-extrabold text-base flex items-center justify-center gap-2.5 shadow transition">
+          <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M12 14a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3zm5-3a1 1 0 10-2 0 3 3 0 11-6 0 1 1 0 10-2 0 5 5 0 004 4.9V19H9a1 1 0 100 2h6a1 1 0 100-2h-2v-3.1A5 5 0 0017 11z"/>
+          </svg>
+          <span id="recordBtnLabel">Tap to Record Inspection</span>
+        </button>
+
+        <!-- Native Mobile Camera + Thumbnail -->
+        <div class="flex items-center gap-3">
+          <label class="flex-1 cursor-pointer border border-slate-300 rounded-xl py-2.5 px-3 text-center text-sm font-bold text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-2">
+            <svg class="w-5 h-5 text-[#14532D]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+              <circle cx="12" cy="13" r="3"/>
+            </svg>
+            <span id="photoBtnLabel">Attach Crop Photo</span>
+            <input id="photoInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoSelected(event)" />
+          </label>
+          <img id="photoPreview" alt="Crop preview" class="hidden w-14 h-11 rounded-lg object-cover border border-slate-300" />
+        </div>
+
+        <!-- 3 One-Click Demo Safety Net Chips -->
+        <div>
+          <div class="text-[11px] font-bold text-slate-500 mb-1.5">Simulate Voice Note (Demo Safety Net):</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="simulateVoiceNote('Plot 12 Patil farm, north rows madhe thoda powdery mildew aahe, sulfur spray sangitla aahe, 12 divsat harvest hoil, 4 tonnes Grade A.', 'Marathi')"
+              class="px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800">
+              Marathi-Eng (Plot 12)
+            </button>
+            <button onclick="simulateVoiceNote('Plot 19 Murugan farm, fruit fly problem irukku, neem oil spray pannunga, harvest in 18 days, around 6 tonnes Grade A.', 'Tamil')"
+              class="px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-800">
+              Tamil-Eng (Plot 19)
+            </button>
+            <button onclick="simulateVoiceNote('Plot 07... wind... 4 or 40 tonnes... spray...', 'English')"
+              class="px-2.5 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-400 text-xs font-bold text-amber-900">
+              Noisy / Ambiguous
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ambiguity Warning Banner -->
+      <div id="ambiguityBanner" class="hidden bg-amber-50 border-2 border-amber-500 rounded-2xl p-3.5 space-y-2">
+        <div class="flex items-center gap-2 text-amber-900 font-extrabold text-sm">
+          <span>⚠️</span>
+          <span id="ambiguityWarningText">High wind noise / ambiguous tonnage detected</span>
+        </div>
+        <div id="clarificationPrompt" class="text-xs font-bold text-slate-800">Did you mean 4 tonnes or 40 tonnes?</div>
+        <div id="clarificationChips" class="flex gap-2"></div>
+      </div>
+
+      <!-- Editable 6-Field Confirmation Card -->
+      <div id="confirmationCard" class="hidden bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="font-extrabold text-base text-slate-900">Structured Inspection Card</h2>
+          <span id="liveMrlBadge" class="px-2.5 py-1 rounded-full text-xs font-extrabold">MRL: Low</span>
+        </div>
+        <p id="liveMrlReason" class="text-xs text-slate-600"></p>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">1. Plot ID</label>
+            <input id="fieldPlotId" type="text" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">4. Harvest (Days)</label>
+            <input id="fieldHarvestDays" type="number" oninput="updateLiveMrl()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 mb-1">2. Crop Issue / Pest</label>
+          <input id="fieldCropIssue" type="text" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold" />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 mb-1">3. Spray / Chemical Advised</label>
+          <input id="fieldSpray" type="text" oninput="updateLiveMrl()" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">5. Projected Yield (t)</label>
+            <input id="fieldYield" type="number" step="0.1" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-500 mb-1">Grade</label>
+            <select id="fieldGrade" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold bg-white">
+              <option value="Grade A">Grade A</option>
+              <option value="Grade B">Grade B</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex gap-2.5 pt-1">
+          <button onclick="speakSummary()"
+            class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-50">
+            🔊 Readback
+          </button>
+          <button onclick="confirmAndLog()"
+            class="flex-1 py-2.5 px-4 rounded-xl bg-[#14532D] hover:bg-[#166534] text-white font-extrabold text-sm shadow">
+            ✓ Confirm & Log
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MANAGER VIEW ==================== -->
+    <section id="managerView" class="hidden space-y-3">
+      <!-- 4 KPI Cards -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
+          <div class="text-xs font-semibold text-slate-500">Plots Monitored</div>
+          <div id="kpiPlots" class="text-2xl font-black text-[#14532D] mt-1">5</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
+          <div class="text-xs font-semibold text-slate-500">14-Day Harvest</div>
+          <div id="kpiHarvest14" class="text-2xl font-black text-[#166534] mt-1">0.0 t</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
+          <div class="text-xs font-semibold text-slate-500">Active MRL Alerts</div>
+          <div id="kpiAlerts" class="text-2xl font-black text-red-700 mt-1">0</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5">
+          <div class="text-xs font-semibold text-slate-500">On-Site Sync Rate</div>
+          <div id="kpiSyncRate" class="text-2xl font-black text-[#14532D] mt-1">100%</div>
+        </div>
+      </div>
+
+      <!-- Export Compliance CSV -->
+      <a href="/api/export/csv" download="saakshin_traceability_export.csv"
+        class="w-full py-3 px-4 rounded-xl bg-[#14532D] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow">
+        <span>⬇ Export Compliance CSV</span>
+      </a>
+
+      <!-- Harvest Forecast Bar Chart -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4">
+        <div class="font-extrabold text-sm text-slate-900">Harvest Forecast (Projected Tonnes)</div>
+        <div class="text-xs text-slate-500 mb-3">Cumulative export volume across 7, 14, and 30 days</div>
+        <div class="h-44">
+          <canvas id="harvestChart"></canvas>
+        </div>
+      </div>
+
+      <!-- MRL Compliance Alerts -->
+      <div>
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+          MRL Compliance Alerts
+        </div>
+        <div id="mrlAlertsList" class="space-y-2"></div>
+      </div>
+
+      <!-- Longitudinal Plot Ledger -->
+      <div>
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+          Longitudinal Plot Ledger (Tap to Inspect)
+        </div>
+        <div id="plotLedgerList" class="space-y-2"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Plot Ledger Modal -->
+  <div id="ledgerModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center">
+    <div class="bg-slate-50 w-full max-w-lg max-h-[85vh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden">
+      <div class="bg-white px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div>
+          <h3 id="modalPlotName" class="font-extrabold text-base text-slate-900"></h3>
+          <p id="modalPlotMeta" class="text-xs text-slate-500"></p>
+        </div>
+        <button onclick="closeLedgerModal()" class="px-3 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold text-sm">Close</button>
+      </div>
+      <div id="modalTimeline" class="p-4 space-y-3 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <script>
+    const QUEUE_KEY = 'saakshin_pending_inspections_v1';
+    const CACHE_KEY = 'saakshin_cached_plots_v1';
+
+    let state = {
+      role: 'agronomist',
+      offline: false,
+      selectedPlotId: 'PLOT-12',
+      plots: [],
+      draftTranscript: '',
+      photoDataUrl: null,
+      isRecording: false,
+      mediaRecorder: null,
+      audioChunks: [],
+      chart: null
+    };
+
+    function showToast(msg, isAmber = false) {
+      const box = document.getElementById('toastBox');
+      box.textContent = msg;
+      box.className = `fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[92%] px-4 py-3 rounded-xl shadow-lg text-sm font-bold text-white ${isAmber ? 'bg-amber-600' : 'bg-[#14532D]'}`;
+      box.classList.remove('hidden');
+      setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    function getQueue() {
+      try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); }
+      catch { return []; }
+    }
+
+    function saveQueue(q) {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+      updateOfflineBanner();
+    }
+
+    function updateOfflineBanner() {
+      const q = getQueue();
+      const banner = document.getElementById('offlineBanner');
+      const pill = document.getElementById('pendingSyncPill');
+      const text = document.getElementById('offlineBannerText');
+      pill.textContent = `Pending Sync (${q.length})`;
+      if (state.offline || q.length > 0) {
+        banner.classList.remove('hidden');
+        text.textContent = state.offline
+          ? 'Offline Mode Active — saving inspections locally'
+          : 'Pending local inspections ready to sync';
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function setRole(role) {
+      state.role = role;
+      const agroBtn = document.getElementById('roleBtnAgronomist');
+      const mgrBtn = document.getElementById('roleBtnManager');
+      const agroView = document.getElementById('agronomistView');
+      const mgrView = document.getElementById('managerView');
+
+      if (role === 'agronomist') {
+        agroBtn.className = 'px-2.5 py-1 rounded-md bg-white text-[#14532D] transition';
+        mgrBtn.className = 'px-2.5 py-1 rounded-md text-white transition';
+        agroView.classList.remove('hidden');
+        mgrView.classList.add('hidden');
+      } else {
+        mgrBtn.className = 'px-2.5 py-1 rounded-md bg-white text-[#14532D] transition';
+        agroBtn.className = 'px-2.5 py-1 rounded-md text-white transition';
+        mgrView.classList.remove('hidden');
+        agroView.classList.add('hidden');
+        renderManagerDashboard();
+      }
+    }
+
+    async function toggleOfflineMode() {
+      state.offline = !state.offline;
+      const btn = document.getElementById('offlineToggleBtn');
+      const dot = document.getElementById('offlineDot');
+      const lbl = document.getElementById('offlineLabel');
+
+      if (state.offline) {
+        btn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full font-bold border transition bg-amber-100 text-amber-900 border-amber-400';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-600';
+        lbl.textContent = 'Offline';
+      } else {
+        btn.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full font-bold border transition bg-emerald-100 text-emerald-900 border-emerald-300';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-600';
+        lbl.textContent = 'Online';
+        await syncOfflineQueue();
+      }
+      updateOfflineBanner();
+    }
+
+    async function syncOfflineQueue() {
+      const queue = getQueue();
+      if (!queue.length) {
+        await fetchPlots();
+        return;
+      }
+      const remaining = [];
+      let synced = 0;
+      for (const item of queue) {
+        try {
+          const res = await fetch('/api/inspections', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item)
+          });
+          if (!res.ok) throw new Error('Sync error');
+          synced++;
+        } catch {
+          remaining.push(item);
+        }
+      }
+      saveQueue(remaining);
+      await fetchPlots();
+      if (synced > 0) {
+        showToast(`Auto-synced ${synced} offline inspection(s) to Manager Dashboard!`);
+      }
+    }
+
+    async function fetchPlots() {
+      if (!state.offline) {
+        try {
+          const res = await fetch('/api/plots');
+          if (res.ok) {
+            state.plots = await res.json();
+            localStorage.setItem(CACHE_KEY, JSON.stringify(state.plots));
+          }
+        } catch {
+          // fallback to cache
+        }
+      }
+      if (!state.plots.length) {
+        try { state.plots = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]'); }
+        catch { state.plots = []; }
+      }
+      renderPlotCards();
+      renderManagerDashboard();
+    }
+
+    function badgeClasses(risk) {
+      const r = (risk || 'Low').toLowerCase();
+      if (r === 'high') return 'bg-red-100 text-red-800 border border-red-300';
+      if (r === 'medium') return 'bg-amber-100 text-amber-800 border border-amber-300';
+      return 'bg-emerald-100 text-emerald-800 border border-emerald-300';
+    }
+
+    function classifyMrlLocal(spray, days) {
+      const s = (spray || '').toLowerCase();
+      const organic = ['neem', 'bio', 'organic', 'none', 'water', 'no chemical'].some(t => s.includes(t));
+      const chem = !organic && ['sulfur', 'sulphur', 'imidacloprid', 'mancozeb', 'carbendazim', 'chlorpyrifos', 'copper', 'fungicide', 'pesticide', 'spray'].some(t => s.includes(t));
+      if (chem && days <= 14) {
+        return { risk: 'High', reason: `Chemical spray (${spray}) within ${days}d of harvest (<=14d PHI limit).` };
+      }
+      if (chem && days <= 21) {
+        return { risk: 'Medium', reason: `Chemical spray (${spray}) with ${days}d buffer (15-21d review window).` };
+      }
+      return { risk: 'Low', reason: `Compliant pre-harvest window (${days}d) for ${spray || 'observation'}.` };
+    }
+
+    function updateLiveMrl() {
+      const spray = document.getElementById('fieldSpray').value;
+      const days = parseInt(document.getElementById('fieldHarvestDays').value || '14', 10);
+      const res = classifyMrlLocal(spray, isNaN(days) ? 14 : days);
+      const badge = document.getElementById('liveMrlBadge');
+      badge.textContent = `MRL: ${res.risk}`;
+      badge.className = `px-2.5 py-1 rounded-full text-xs font-extrabold ${badgeClasses(res.risk)}`;
+      document.getElementById('liveMrlReason').textContent = res.reason;
+    }
+
+    function renderPlotCards() {
+      const strip = document.getElementById('plotCardsStrip');
+      strip.innerHTML = state.plots.map(p => {
+        const active = p.id === state.selectedPlotId;
+        return `
+          <button onclick="selectPlot('${p.id}')"
+            class="shrink-0 w-48 text-left p-3 rounded-xl border transition ${active ? 'bg-[#14532D] text-white border-[#14532D]' : 'bg-white text-slate-900 border-slate-200'}">
+            <div class="font-extrabold text-xs truncate">${p.name}</div>
+            <div class="text-[11px] mt-0.5 truncate ${active ? 'text-white/80' : 'text-slate-500'}">${p.crop.split(' ')[0]} • ${p.region.split(',')[0]}</div>
+            <div class="text-[11px] font-bold mt-1.5 ${active ? 'text-amber-200' : 'text-[#14532D]'}">Harvest: ${p.latest_harvest_days}d • ${p.latest_mrl_risk} Risk</div>
+          </button>`;
+      }).join('');
+    }
+
+    function selectPlot(id) {
+      state.selectedPlotId = id;
+      renderPlotCards();
+    }
+
+    function handlePhotoSelected(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.photoDataUrl = reader.result;
+        const img = document.getElementById('photoPreview');
+        img.src = state.photoDataUrl;
+        img.classList.remove('hidden');
+        document.getElementById('photoBtnLabel').textContent = 'Retake Crop Photo';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function toggleRecording() {
+      const btn = document.getElementById('recordBtn');
+      const lbl = document.getElementById('recordBtnLabel');
+
+      if (state.isRecording && state.mediaRecorder) {
+        state.mediaRecorder.stop();
+        state.isRecording = false;
+        btn.className = 'w-full py-4 px-4 rounded-xl bg-[#14532D] text-white font-extrabold text-base flex items-center justify-center gap-2.5 shadow transition';
+        lbl.textContent = 'Tap to Record Inspection';
+        return;
+      }
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showToast('Mic unavailable here — use Simulate Voice Note chips below', true);
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        state.audioChunks = [];
+        const recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = ev => { if (ev.data.size > 0) state.audioChunks.push(ev.data); };
+        recorder.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(state.audioChunks, { type: 'audio/webm' });
+          await processAudioBlob(blob);
+        };
+        recorder.start();
+        state.mediaRecorder = recorder;
+        state.isRecording = true;
+        btn.className = 'w-full py-4 px-4 rounded-xl bg-red-700 text-white font-extrabold text-base flex items-center justify-center gap-2.5 shadow transition';
+        lbl.textContent = 'Recording... Tap to Stop & Parse';
+      } catch {
+        showToast('Mic permission denied — use Simulate Voice Note chips', true);
+      }
+    }
+
+    async function processAudioBlob(blob) {
+      const lang = document.getElementById('languageSelect').value;
+      if (state.offline) {
+        applyStructured(parseOfflineText(`${state.selectedPlotId} routine field check, neem oil spray advised, harvest in 18 days, 5 tonnes Grade A.`, lang));
+        return;
+      }
+      try {
+        const form = new FormData();
+        form.append('file', blob, 'inspection.webm');
+        form.append('language', lang);
+        form.append('plot_id', state.selectedPlotId);
+        const res = await fetch('/api/inspect/audio', { method: 'POST', body: form });
+        if (!res.ok) throw new Error('Audio parse failed');
+        applyStructured(await res.json());
+      } catch {
+        applyStructured(parseOfflineText(`${state.selectedPlotId} field note, sulfur spray advised, harvest in 12 days, 4 tonnes Grade A.`, lang));
+      }
+    }
+
+    function parseOfflineText(text, language) {
+      const lower = text.toLowerCase();
+      const plotMatch = text.match(/plot\s*#?\s*0*(\d+)/i);
+      const plotId = plotMatch ? `PLOT-${plotMatch[1].padStart(2, '0')}` : state.selectedPlotId;
+      let cropIssue = 'Routine Canopy Check';
+      if (lower.includes('powdery mildew')) cropIssue = 'Powdery Mildew';
+      else if (lower.includes('fruit fly')) cropIssue = 'Fruit Fly Infestation';
+      let spray = 'No Chemical Spray';
+      if (lower.includes('sulfur')) spray = 'Sulfur Spray';
+      else if (lower.includes('neem')) spray = 'Neem Oil Spray (Organic)';
+      else if (lower.includes('spray')) spray = 'Standard Foliar Spray';
+      const daysMatch = text.match(/(\d+)\s*(?:days?|divsat|din)/i);
+      const harvestDays = daysMatch ? parseInt(daysMatch[1], 10) : 14;
+      const orMatch = lower.match(/(\d+(?:\.\d+)?)\s+or\s+(\d+(?:\.\d+)?)/);
+      const tonMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:tonnes?|tons?)/);
+      const isAmbiguous = Boolean(orMatch || lower.includes('wind'));
+      const options = orMatch ? [parseFloat(orMatch[1]), parseFloat(orMatch[2])] : (isAmbiguous ? [4.0, 40.0] : []);
+      const tonnes = orMatch ? parseFloat(orMatch[1]) : (tonMatch ? parseFloat(tonMatch[1]) : 4.0);
+      const mrl = classifyMrlLocal(spray, harvestDays);
+      return {
+        plot_id: plotId,
+        crop_issue: cropIssue,
+        spray_advised: spray,
+        estimated_harvest_days: harvestDays,
+        projected_yield_tonnes: tonnes,
+        yield_grade: lower.includes('grade b') ? 'Grade B' : 'Grade A',
+        mrl_risk: mrl.risk,
+        mrl_reason: mrl.reason,
+        is_ambiguous: isAmbiguous,
+        ambiguity_warning: isAmbiguous ? 'High wind noise / ambiguous tonnage detected' : null,
+        clarification_options: options,
+        transcript: text,
+        language
+      };
+    }
+
+    async function simulateVoiceNote(text, lang) {
+      document.getElementById('languageSelect').value = lang;
+      if (state.offline) {
+        applyStructured(parseOfflineText(text, lang));
+        return;
+      }
+      try {
+        const res = await fetch('/api/inspect/text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, language: lang, plot_id: state.selectedPlotId })
+        });
+        if (!res.ok) throw new Error('Text inspect failed');
+        applyStructured(await res.json());
+      } catch {
+        applyStructured(parseOfflineText(text, lang));
+      }
+    }
+
+    function applyStructured(data) {
+      state.selectedPlotId = data.plot_id;
+      state.draftTranscript = data.transcript || '';
+      renderPlotCards();
+
+      document.getElementById('fieldPlotId').value = data.plot_id;
+      document.getElementById('fieldCropIssue').value = data.crop_issue;
+      document.getElementById('fieldSpray').value = data.spray_advised;
+      document.getElementById('fieldHarvestDays').value = data.estimated_harvest_days;
+      const yieldInput = document.getElementById('fieldYield');
+      yieldInput.value = data.projected_yield_tonnes;
+      document.getElementById('fieldGrade').value = data.yield_grade || 'Grade A';
+
+      const ambBanner = document.getElementById('ambiguityBanner');
+      const chipsBox = document.getElementById('clarificationChips');
+      if (data.is_ambiguous) {
+        ambBanner.classList.remove('hidden');
+        document.getElementById('ambiguityWarningText').textContent = data.ambiguity_warning || 'High wind noise / ambiguous tonnage detected';
+        yieldInput.className = 'w-full rounded-lg border-2 border-amber-500 bg-yellow-100 px-2.5 py-2 text-sm font-bold';
+        const opts = (data.clarification_options && data.clarification_options.length >= 2) ? data.clarification_options : [4.0, 40.0];
+        document.getElementById('clarificationPrompt').textContent = `Did you mean ${opts[0]} tonnes or ${opts[1]} tonnes?`;
+        chipsBox.innerHTML = opts.map(opt => `
+          <button onclick="resolveAmbiguity(${opt})"
+            class="px-3 py-1.5 rounded-full bg-white border border-amber-500 text-xs font-extrabold text-amber-900 hover:bg-amber-100">
+            ${opt.toFixed(1)} t
+          </button>`).join('');
+      } else {
+        ambBanner.classList.add('hidden');
+        yieldInput.className = 'w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold';
+      }
+
+      document.getElementById('confirmationCard').classList.remove('hidden');
+      updateLiveMrl();
+      speakSummary();
+    }
+
+    function resolveAmbiguity(val) {
+      const yieldInput = document.getElementById('fieldYield');
+      yieldInput.value = val;
+      yieldInput.className = 'w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-semibold';
+      document.getElementById('ambiguityBanner').classList.add('hidden');
+    }
+
+    function speakSummary() {
+      if (!('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const plot = document.getElementById('fieldPlotId').value;
+        const issue = document.getElementById('fieldCropIssue').value;
+        const spray = document.getElementById('fieldSpray').value;
+        const days = document.getElementById('fieldHarvestDays').value;
+        const tonnes = document.getElementById('fieldYield').value;
+        const grade = document.getElementById('fieldGrade').value;
+        const mrl = classifyMrlLocal(spray, parseInt(days || '14', 10)).risk;
+        const utter = new SpeechSynthesisUtterance(
+          `Logged ${plot}, ${issue}, ${spray}, harvest in ${days} days, ${tonnes} tonnes ${grade}. MRL risk is ${mrl}.`
+        );
+        utter.lang = 'en-IN';
+        window.speechSynthesis.speak(utter);
+      } catch { /* optional */ }
+    }
+
+    async function confirmAndLog() {
+      const payload = {
+        plot_id: document.getElementById('fieldPlotId').value.trim() || state.selectedPlotId,
+        crop_issue: document.getElementById('fieldCropIssue').value.trim(),
+        spray_advised: document.getElementById('fieldSpray').value.trim(),
+        estimated_harvest_days: parseInt(document.getElementById('fieldHarvestDays').value || '14', 10),
+        projected_yield_tonnes: parseFloat(document.getElementById('fieldYield').value || '4.0'),
+        yield_grade: document.getElementById('fieldGrade').value,
+        transcript: state.draftTranscript,
+        language: document.getElementById('languageSelect').value,
+        photo_path: state.photoDataUrl,
+        synced_from_offline: state.offline,
+        recorded_at: new Date().toISOString()
+      };
+
+      let queued = state.offline;
+      if (!state.offline) {
+        try {
+          const res = await fetch('/api/inspections', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) throw new Error('Save failed');
+          showToast('Inspection logged to Saakshin Export Ledger!');
+        } catch {
+          queued = true;
+        }
+      }
+
+      if (queued) {
+        const q = getQueue();
+        q.push(payload);
+        saveQueue(q);
+        showToast('Saved offline to queue. Will auto-sync when Online.', true);
+      }
+
+      document.getElementById('confirmationCard').classList.add('hidden');
+      document.getElementById('ambiguityBanner').classList.add('hidden');
+      state.photoDataUrl = null;
+      document.getElementById('photoPreview').classList.add('hidden');
+      document.getElementById('photoBtnLabel').textContent = 'Attach Crop Photo';
+      await fetchPlots();
+    }
+
+    function renderManagerDashboard() {
+      const plots = state.plots;
+      const qLen = getQueue().length;
+      const totalLogs = plots.reduce((acc, p) => acc + (p.inspections?.length || 0), 0);
+      const syncRate = (totalLogs + qLen) === 0 ? 100 : Math.round((totalLogs / (totalLogs + qLen)) * 100);
+
+      const d7 = plots.filter(p => p.latest_harvest_days <= 7).reduce((s, p) => s + p.projected_yield_tonnes, 0);
+      const d14 = plots.filter(p => p.latest_harvest_days <= 14).reduce((s, p) => s + p.projected_yield_tonnes, 0);
+      const d30 = plots.filter(p => p.latest_harvest_days <= 30).reduce((s, p) => s + p.projected_yield_tonnes, 0);
+      const alerts = plots.filter(p => p.latest_mrl_risk === 'High' || p.latest_mrl_risk === 'Medium');
+
+      document.getElementById('kpiPlots').textContent = plots.length;
+      document.getElementById('kpiHarvest14').textContent = `${d14.toFixed(1)} t`;
+      document.getElementById('kpiAlerts').textContent = alerts.length;
+      document.getElementById('kpiSyncRate').textContent = `${syncRate}%`;
+
+      // Chart.js Forecast
+      if (typeof Chart !== 'undefined') {
+        const ctx = document.getElementById('harvestChart').getContext('2d');
+        if (state.chart) state.chart.destroy();
+        state.chart = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: ['7 Days', '14 Days', '30 Days'],
+            datasets: [{
+              label: 'Projected Tonnes',
+              data: [d7, d14, d30],
+              backgroundColor: ['#15803D', '#14532D', '#064E3B'],
+              borderRadius: 8
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true } }
+          }
+        });
+      }
+
+      // Alerts List
+      const alertsEl = document.getElementById('mrlAlertsList');
+      alertsEl.innerHTML = alerts.length ? alerts.map(p => {
+        const latest = p.inspections?.[0];
+        return `
+          <button onclick="openLedgerModal('${p.id}')" class="w-full text-left bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-sm text-slate-900">${p.name}</div>
+              <div class="text-xs text-slate-500">${latest ? `${latest.spray_advised} • ${latest.estimated_harvest_days}d to harvest` : `${p.latest_harvest_days}d to harvest`}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold ${badgeClasses(p.latest_mrl_risk)}">MRL: ${p.latest_mrl_risk}</span>
+          </button>`;
+      }).join('') : '<div class="bg-white rounded-xl border border-slate-200 p-3 text-xs text-slate-600">All plots within safe EU/APEDA MRL limits.</div>';
+
+      // Longitudinal Plot Ledger
+      document.getElementById('plotLedgerList').innerHTML = plots.map(p => `
+        <button onclick="openLedgerModal('${p.id}')" class="w-full text-left bg-white rounded-xl border border-slate-200 p-3 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-extrabold text-sm text-slate-900">${p.name}</div>
+            <div class="text-xs text-slate-500">${p.crop} • ${(p.inspections || []).length} logs • ${p.projected_yield_tonnes} t</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold ${badgeClasses(p.latest_mrl_risk)}">MRL: ${p.latest_mrl_risk}</span>
+        </button>`).join('');
+    }
+
+    function openLedgerModal(plotId) {
+      const plot = state.plots.find(p => p.id === plotId);
+      if (!plot) return;
+      document.getElementById('modalPlotName').textContent = plot.name;
+      document.getElementById('modalPlotMeta').textContent = `${plot.crop} • ${plot.region} • ${plot.area_acres} acres`;
+
+      const timeline = document.getElementById('modalTimeline');
+      timeline.innerHTML = (plot.inspections || []).map(insp => `
+        <div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs">
+              <span class="font-extrabold text-[#14532D]">${(insp.created_at || '').split('T')[0]}</span>
+              <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">${insp.language}</span>
+              ${insp.synced_from_offline ? '<span class="text-[#14532D] font-bold">☁ Synced</span>' : ''}
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold ${badgeClasses(insp.mrl_risk)}">MRL: ${insp.mrl_risk}</span>
+          </div>
+          ${insp.transcript ? `<div class="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 text-xs italic text-slate-800">"${insp.transcript}"</div>` : ''}
+          <div class="grid grid-cols-2 gap-1.5 text-xs">
+            <div><span class="text-slate-500 font-bold">Issue:</span> ${insp.crop_issue}</div>
+            <div><span class="text-slate-500 font-bold">Spray:</span> ${insp.spray_advised}</div>
+            <div><span class="text-slate-500 font-bold">Harvest:</span> ${insp.estimated_harvest_days} days</div>
+            <div><span class="text-slate-500 font-bold">Yield:</span> ${insp.projected_yield_tonnes} t (${insp.yield_grade})</div>
+          </div>
+          ${insp.photo_path ? `<img src="${insp.photo_path}" alt="Crop" class="w-full h-36 object-cover rounded-lg border border-slate-200" />` : ''}
+        </div>`).join('');
+      document.getElementById('ledgerModal').classList.remove('hidden');
+    }
+
+    function closeLedgerModal() {
+      document.getElementById('ledgerModal').classList.add('hidden');
+    }
+
+    // Boot
+    updateOfflineBanner();
+    fetchPlots();
+  </script>
+</body>
+</html>

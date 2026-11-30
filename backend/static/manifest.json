@@ -1,0 +1,19 @@
+{
+  "name": "Saakshin",
+  "short_name": "Saakshin",
+  "description": "Offline-first, voice-first field inspection and export traceability for Indian agri-exporters and FPOs.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#14532D",
+  "background_color": "#FFFFFF",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
