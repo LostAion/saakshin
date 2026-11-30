@@ -185,6 +185,8 @@ export function App() {
     clearStoredUser();
     setUser(null);
     setActivePlot(null);
+    setPlots([]);
+    setIsOffline(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   }
 
   if (!user) {

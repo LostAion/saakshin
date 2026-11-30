@@ -40,6 +40,7 @@ export async function apiFetch(url, options = {}) {
     headers.set('Authorization', `Bearer ${user.token}`);
   }
   const resp = await fetch(url, {
+    cache: 'no-store',
     ...options,
     headers,
     credentials: 'same-origin',

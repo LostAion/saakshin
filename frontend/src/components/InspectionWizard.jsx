@@ -31,12 +31,14 @@ export function InspectionWizard({
 
   async function handleConfirm(fields) {
     let resolvedPhotoPath = photoUrl;
+    let queuedOffline = isOffline;
     if (!isOffline && resolvedPhotoPath && resolvedPhotoPath.startsWith('data:image/')) {
       try {
         const uploaded = await uploadPhotoAsset(dataUrlToBlob(resolvedPhotoPath), 'crop.jpg');
         resolvedPhotoPath = uploaded.url;
       } catch {
-        // fallback to offline queue if upload fails
+        // Photo upload failed (likely offline); queue locally so 500-char URL limit isn't violated
+        queuedOffline = true;
       }
     }
 
@@ -52,20 +54,31 @@ export function InspectionWizard({
       logged_by: user?.name || 'Ramesh Patil',
     };
 
-    let queuedOffline = isOffline;
     let savedRecord = null;
 
-    if (!isOffline) {
+    if (!queuedOffline) {
       try {
         const res = await apiFetch('/api/inspections', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-        if (!res.ok) throw new Error('Save failed');
+        if (res.status === 401) {
+          throw new Error('Session expired. Please log in again.');
+        }
+        if (res.status >= 400 && res.status < 500) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.detail || `Validation error (${res.status})`);
+        }
+        if (!res.ok) throw new Error('Server error');
         savedRecord = await res.json();
-      } catch {
-        queuedOffline = true;
+      } catch (err) {
+        if (err instanceof TypeError || err.message === 'Server error') {
+          queuedOffline = true;
+        } else {
+          haptics.warn();
+          throw err;
+        }
       }
     }
 
