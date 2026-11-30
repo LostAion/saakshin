@@ -1,8 +1,10 @@
 import re
+from datetime import date, timedelta
 from typing import List, Optional, Tuple
+
 from schemas import InspectionStructured, MrlRiskLevel
 
-ORGANIC_SPRAYS = ("neem", "bio", "organic", "none", "water", "trichoderma", "no spray")
+ORGANIC_SPRAYS = ("neem", "bio", "organic", "none", "water", "trichoderma", "no spray", "no chemical")
 CHEMICAL_HINTS = (
     "sulfur",
     "sulphur",
@@ -19,16 +21,18 @@ CHEMICAL_HINTS = (
 )
 
 
+def is_chemical_spray(spray_advised: str) -> bool:
+    spray_lower = (spray_advised or "").lower()
+    is_organic = any(term in spray_lower for term in ORGANIC_SPRAYS)
+    return (not is_organic) and any(term in spray_lower for term in CHEMICAL_HINTS)
+
+
 def classify_mrl_risk(spray_advised: str, estimated_harvest_days: int) -> Tuple[MrlRiskLevel, str]:
     """
     Deterministic MRL compliance engine (EU / APEDA Pre-Harvest Interval rules).
     Rule: Chemical spray within 14 days of harvest = High risk.
     """
-    spray_lower = (spray_advised or "").lower()
-    is_organic = any(term in spray_lower for term in ORGANIC_SPRAYS)
-    is_chemical = (not is_organic) and any(term in spray_lower for term in CHEMICAL_HINTS)
-
-    if is_chemical:
+    if is_chemical_spray(spray_advised):
         if estimated_harvest_days <= 14:
             return (
                 "High",
@@ -42,6 +46,88 @@ def classify_mrl_risk(spray_advised: str, estimated_harvest_days: int) -> Tuple[
     return (
         "Low",
         f"Compliant pre-harvest window ({estimated_harvest_days}d) for {spray_advised or 'observation'}.",
+    )
+
+
+def compute_safe_export_date(spray_advised: str, estimated_harvest_days: int) -> Tuple[str, int]:
+    """
+    Computes the Earliest Safe Export Date (PHI Calculator).
+    Chemical sprays require a 15-day clearance window to pass EU MRL limits.
+    """
+    required_phi = 15 if is_chemical_spray(spray_advised) else 0
+    delay_days = max(0, required_phi - estimated_harvest_days)
+    safe_dt = date.today() + timedelta(days=estimated_harvest_days + delay_days)
+    return safe_dt.strftime("%b %d"), delay_days
+
+
+def build_farmer_advisory(
+    plot_id: str,
+    spray_advised: str,
+    estimated_harvest_days: int,
+    safe_export_date: str,
+    delay_days: int,
+    language: str = "English",
+) -> str:
+    lang = (language or "English").strip().lower()
+    if lang == "marathi":
+        if delay_days > 0:
+            return (
+                f"Saakshin सल्ला ({plot_id}): {spray_advised} फवारणी करा. "
+                f"EU MRL तपासणीसाठी काढणी {delay_days} दिवस पुढे ढकला. सुरक्षित निर्यात तारीख: {safe_export_date}."
+            )
+        return (
+            f"Saakshin सल्ला ({plot_id}): {spray_advised} वापरू शकता. "
+            f"{estimated_harvest_days} दिवसांत ({safe_export_date}) काढणी सुरक्षित आहे."
+        )
+    if lang == "hindi":
+        if delay_days > 0:
+            return (
+                f"Saakshin सलाह ({plot_id}): {spray_advised} का छिड़काव करें। "
+                f"EU MRL पास करने के लिए कटाई {delay_days} दिन टालें। सुरक्षित निर्यात तिथि: {safe_export_date}।"
+            )
+        return (
+            f"Saakshin सलाह ({plot_id}): {spray_advised} लागू है। "
+            f"{estimated_harvest_days} दिनों में ({safe_export_date}) कटाई सुरक्षित है।"
+        )
+    if lang == "tamil":
+        if delay_days > 0:
+            return (
+                f"Saakshin ஆலோசனை ({plot_id}): {spray_advised} தெளிக்கவும். "
+                f"EU MRL பாதுகாப்பிற்கு அறுவடையை {delay_days} நாட்கள் தள்ளி வைக்கவும். பாதுகாப்பான ஏற்றுமதி தேதி: {safe_export_date}."
+            )
+        return (
+            f"Saakshin ஆலோசனை ({plot_id}): {spray_advised} பரிந்துரைக்கப்பட்டது. "
+            f"{estimated_harvest_days} நாட்களில் ({safe_export_date}) அறுவடை பாதுகாப்பானது."
+        )
+    if lang == "telugu":
+        if delay_days > 0:
+            return (
+                f"Saakshin సూచన ({plot_id}): {spray_advised} పిచికారీ చేయండి. "
+                f"EU MRL కోసం కోతను {delay_days} రోజులు వాయిదా వేయండి. సురక్షిత ఎగుమతి తేదీ: {safe_export_date}."
+            )
+        return (
+            f"Saakshin సూచన ({plot_id}): {spray_advised} సూచించబడింది. "
+            f"{estimated_harvest_days} రోజుల్లో ({safe_export_date}) కోత సురక్షితం."
+        )
+    if lang == "kannada":
+        if delay_days > 0:
+            return (
+                f"Saakshin ಸಲಹೆ ({plot_id}): {spray_advised} ಸಿಂಪಡಿಸಿ. "
+                f"EU MRL ಗಾಗಿ ಕೊಯ್ಲನ್ನು {delay_days} ದಿನ ಮುಂದೂಡಿ. ಸುರಕ್ಷಿತ ರಫ್ತು ದಿನಾಂಕ: {safe_export_date}."
+            )
+        return (
+            f"Saakshin ಸಲಹೆ ({plot_id}): {spray_advised} ಶಿಫಾರಸು ಮಾಡಲಾಗಿದೆ. "
+            f"{estimated_harvest_days} ದಿನಗಳಲ್ಲಿ ({safe_export_date}) ಕೊಯ್ಲು ಸುರಕ್ಷಿತವಾಗಿದೆ."
+        )
+
+    if delay_days > 0:
+        return (
+            f"Saakshin Advisory ({plot_id}): Apply {spray_advised}. "
+            f"Delay harvest by {delay_days} days to clear EU MRL. Earliest Safe Export: {safe_export_date}."
+        )
+    return (
+        f"Saakshin Advisory ({plot_id}): {spray_advised} logged. "
+        f"Harvest in {estimated_harvest_days} days ({safe_export_date}) is EU MRL compliant."
     )
 
 
@@ -150,8 +236,6 @@ def _extract_grade(text: str) -> str:
     lower = text.lower()
     if "grade b" in lower:
         return "Grade B"
-    if "grade a" in lower or "export" in lower:
-        return "Grade A"
     return "Grade A"
 
 
@@ -168,6 +252,10 @@ def parse_transcript(
     tonnes, is_ambiguous, amb_field, amb_warning, options = _extract_tonnage_and_ambiguity(text)
     grade = _extract_grade(text)
     mrl_risk, mrl_reason = classify_mrl_risk(spray_advised, harvest_days)
+    safe_export_date, delay_days = compute_safe_export_date(spray_advised, harvest_days)
+    advisory = build_farmer_advisory(
+        plot_id, spray_advised, harvest_days, safe_export_date, delay_days, language
+    )
 
     return InspectionStructured(
         plot_id=plot_id,
@@ -178,6 +266,9 @@ def parse_transcript(
         yield_grade=grade,
         mrl_risk=mrl_risk,
         mrl_reason=mrl_reason,
+        safe_export_date=safe_export_date,
+        delay_days=delay_days,
+        farmer_advisory_text=advisory,
         is_ambiguous=is_ambiguous,
         ambiguity_field=amb_field,
         ambiguity_warning=amb_warning,
